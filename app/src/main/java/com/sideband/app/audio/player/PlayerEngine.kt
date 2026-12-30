@@ -19,7 +19,6 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.PlayerMessage
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
-import androidx.media3.exoplayer.audio.DefaultAudioSink.DefaultAudioProcessorChain
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.sideband.app.audio.dsp.ChannelMixParams
 import com.sideband.app.audio.dsp.ChannelMode
@@ -107,6 +106,7 @@ class PlayerEngine @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     val channelMixProcessor = ChannelMixAudioProcessor()
+    val soundTouchProcessor = SoundTouchAudioProcessor()
 
     private val okHttpDataSourceFactory = OkHttpDataSource.Factory(okHttpClient)
         .setUserAgent(NewPipeDownloader.USER_AGENT)
@@ -157,7 +157,11 @@ class PlayerEngine @Inject constructor(
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean,
             ): AudioSink {
-                val chain = DefaultAudioProcessorChain(channelMixProcessor)
+                val chain = if (SoundTouchNative.isLoaded) {
+                    SidebandAudioProcessorChain(channelMixProcessor, soundTouchProcessor)
+                } else {
+                    DefaultAudioSink.DefaultAudioProcessorChain(channelMixProcessor)
+                }
                 return DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(false)
