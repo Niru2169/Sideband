@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.sideband.app.domain.model.ExportFormat
 import com.sideband.app.domain.model.ThemeMode
+import com.sideband.app.domain.model.WaveformDisplayMode
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -32,6 +33,7 @@ data class AppSettings(
     val liveSuggestions: Boolean = true,
     val resumeRewindMs: Int = 0,
     val autoCheckUpdates: Boolean = true,
+    val waveformMode: WaveformDisplayMode = WaveformDisplayMode.FULL,
 )
 
 @Singleton
@@ -52,6 +54,7 @@ class SettingsRepository @Inject constructor(
         val LIVE_SUGGESTIONS = booleanPreferencesKey("live_suggestions")
         val RESUME_REWIND_MS = intPreferencesKey("resume_rewind_ms")
         val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
+        val WAVEFORM_MODE = stringPreferencesKey("waveform_mode")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -62,6 +65,10 @@ class SettingsRepository @Inject constructor(
         val theme = runCatching {
             ThemeMode.valueOf(prefs[Keys.THEME_MODE] ?: ThemeMode.SYSTEM.name)
         }.getOrDefault(ThemeMode.SYSTEM)
+
+        val waveMode = runCatching {
+            WaveformDisplayMode.valueOf(prefs[Keys.WAVEFORM_MODE] ?: WaveformDisplayMode.FULL.name)
+        }.getOrDefault(WaveformDisplayMode.FULL)
 
         AppSettings(
             exportFormat = fmt,
@@ -77,6 +84,7 @@ class SettingsRepository @Inject constructor(
             liveSuggestions = prefs[Keys.LIVE_SUGGESTIONS] ?: true,
             resumeRewindMs = prefs[Keys.RESUME_REWIND_MS] ?: 0,
             autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
+            waveformMode = waveMode,
         )
     }
 
@@ -128,5 +136,9 @@ class SettingsRepository @Inject constructor(
 
     suspend fun setAutoCheckUpdates(enabled: Boolean) {
         context.dataStore.edit { it[Keys.AUTO_CHECK_UPDATES] = enabled }
+    }
+
+    suspend fun setWaveformMode(mode: WaveformDisplayMode) {
+        context.dataStore.edit { it[Keys.WAVEFORM_MODE] = mode.name }
     }
 }

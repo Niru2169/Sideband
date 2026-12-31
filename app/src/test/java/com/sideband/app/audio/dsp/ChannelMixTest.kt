@@ -7,6 +7,20 @@ import org.junit.Test
 class ChannelMixTest {
 
     @Test
+    fun originalAlwaysOutputsUnmodifiedStereoRegardlessOfCustomMode() {
+        val params = ChannelMixParams(
+            version = MonitorVersion.ORIGINAL,
+            mode = ChannelMode.LEFT_ONLY,
+            leftWeight = 0.0f,
+            rightWeight = 0.0f,
+            diffWeight = 1.0f,
+        )
+        val (outL, outR) = ChannelMix.mixFrame(0.8f, 0.2f, params)
+        assertEquals(0.8f, outL, 1e-6f)
+        assertEquals(0.2f, outR, 1e-6f)
+    }
+
+    @Test
     fun phaseCancelledOverridesChannelMode() {
         val params = ChannelMixParams(
             version = MonitorVersion.PHASE_CANCELLED,
@@ -18,11 +32,11 @@ class ChannelMixTest {
     }
 
     @Test
-    fun stereoLeftRightAndMonoSumWork() {
-        assertEquals(0.8f to 0.2f, ChannelMix.mixFrame(0.8f, 0.2f, ChannelMixParams(mode = ChannelMode.STEREO)))
-        assertEquals(0.8f to 0.8f, ChannelMix.mixFrame(0.8f, 0.2f, ChannelMixParams(mode = ChannelMode.LEFT_ONLY)))
-        assertEquals(0.2f to 0.2f, ChannelMix.mixFrame(0.8f, 0.2f, ChannelMixParams(mode = ChannelMode.RIGHT_ONLY)))
-        val (mL, mR) = ChannelMix.mixFrame(0.8f, 0.2f, ChannelMixParams(mode = ChannelMode.MONO_SUM))
+    fun customVersionAppliesChannelModes() {
+        assertEquals(0.8f to 0.2f, ChannelMix.mixFrame(0.8f, 0.2f, ChannelMixParams(version = MonitorVersion.CUSTOM, mode = ChannelMode.STEREO)))
+        assertEquals(0.8f to 0.8f, ChannelMix.mixFrame(0.8f, 0.2f, ChannelMixParams(version = MonitorVersion.CUSTOM, mode = ChannelMode.LEFT_ONLY)))
+        assertEquals(0.2f to 0.2f, ChannelMix.mixFrame(0.8f, 0.2f, ChannelMixParams(version = MonitorVersion.CUSTOM, mode = ChannelMode.RIGHT_ONLY)))
+        val (mL, mR) = ChannelMix.mixFrame(0.8f, 0.2f, ChannelMixParams(version = MonitorVersion.CUSTOM, mode = ChannelMode.MONO_SUM))
         assertEquals(0.5f, mL, 1e-6f)
         assertEquals(0.5f, mR, 1e-6f)
     }
@@ -30,6 +44,7 @@ class ChannelMixTest {
     @Test
     fun customBlendSoftClipsWhenOverHundredPercent() {
         val params = ChannelMixParams(
+            version = MonitorVersion.CUSTOM,
             mode = ChannelMode.CUSTOM,
             leftWeight = 1.0f,
             rightWeight = 1.0f,
@@ -58,5 +73,23 @@ class ChannelMixTest {
     fun linkedBlendMirrorsEquallyWhenEitherStartsAtZero() {
         assertEquals(0.6f, ChannelMix.linkedBlend(changedNew = 0.6f, changedOld = 0.0f, otherOld = 0.3f), 1e-6f)
         assertEquals(0.6f, ChannelMix.linkedBlend(changedNew = 0.6f, changedOld = 0.5f, otherOld = 0.0f), 1e-6f)
+    }
+
+    @Test
+    fun linkedOffsetPreservesDifferenceAndClamps() {
+        // Positive offset: R is 0.2 above L
+        assertEquals(0.7f, ChannelMix.linkedOffset(changedNew = 0.5f, changedOld = 0.3f, otherOld = 0.5f), 1e-6f)
+        // Negative offset: R is 0.25 below L
+        assertEquals(0.35f, ChannelMix.linkedOffset(changedNew = 0.6f, changedOld = 0.8f, otherOld = 0.55f), 1e-6f)
+        // Clamping at 1.0 and 0.0
+        assertEquals(1.0f, ChannelMix.linkedOffset(changedNew = 0.9f, changedOld = 0.5f, otherOld = 0.8f), 1e-6f)
+        assertEquals(0.0f, ChannelMix.linkedOffset(changedNew = 0.1f, changedOld = 0.5f, otherOld = 0.2f), 1e-6f)
+    }
+
+    @Test
+    fun mergedWeightsSplitEvenlyForUnitGain() {
+        assertEquals(0.5f to 0.5f, ChannelMix.mergedWeights(1.0f))
+        assertEquals(0.25f to 0.25f, ChannelMix.mergedWeights(0.5f))
+        assertEquals(0.0f to 0.0f, ChannelMix.mergedWeights(-0.2f))
     }
 }

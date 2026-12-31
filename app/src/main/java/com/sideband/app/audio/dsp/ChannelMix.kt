@@ -3,19 +3,32 @@ package com.sideband.app.audio.dsp
 import kotlin.math.abs
 import kotlin.math.tanh
 
-/** Top-level A/B monitoring toggle. */
+/** Top-level 3-pill monitoring selector. */
 enum class MonitorVersion {
+    /** Pure unmodified stereo original (ignores custom channel mode & weights). */
     ORIGINAL,
+
+    /** Pure `0.5 * (L - R)` dual-mono phase cancellation (ignores custom channel mode & weights). */
     PHASE_CANCELLED,
+
+    /** Applies the user's selected [ChannelMode] and custom `L / R / (L - R)` blend weights. */
+    CUSTOM,
 }
 
-/** Channel isolation and custom blend mode when [MonitorVersion.ORIGINAL] is active. */
+/** Channel isolation and custom blend mode active when [MonitorVersion.CUSTOM] is selected. */
 enum class ChannelMode {
     STEREO,
     LEFT_ONLY,
     RIGHT_ONLY,
     MONO_SUM,
     CUSTOM,
+}
+
+/** How the Left and Right blend sliders interact in the Custom Mix sheet. */
+enum class LeftRightLockMode {
+    INDEPENDENT,
+    LINKED,
+    MERGED,
 }
 
 /**
@@ -30,17 +43,20 @@ data class ChannelMixParams(
     val rightWeight: Float = 0.5f,
     /** Blend percentage for `0.5 * (L - R)` (`0f..1f`). Used in [ChannelMode.CUSTOM]. */
     val diffWeight: Float = 0f,
+    /** Slider lock behavior in the Custom Mix sheet. */
+    val lrLockMode: LeftRightLockMode = LeftRightLockMode.INDEPENDENT,
 ) {
     /** Total custom weight expressed as a fraction (1.0 = 100%). */
     val customTotalWeight: Float get() = leftWeight + rightWeight + diffWeight
 
     /** Whether soft-clipping protection is engaged for custom blend sums above 100%. */
-    val isSoftClipActive: Boolean get() = mode == ChannelMode.CUSTOM && customTotalWeight > 1.001f
+    val isSoftClipActive: Boolean
+        get() = version == MonitorVersion.CUSTOM && mode == ChannelMode.CUSTOM && customTotalWeight > 1.001f
 }
 
 /**
- * Applies channel routing, pure `L - R` cancellation, or custom `L / R / (L - R)` blending
- * to a single stereo frame.
+ * Applies pure stereo passthrough, pure `L - R` cancellation, channel isolation,
+ * or custom `L / R / (L - R)` blending to a single stereo frame.
  */
 object ChannelMix {
 
@@ -55,10 +71,7 @@ object ChannelMix {
     }
 
     /**
-     * Computes the paired slider value when the Left and Right blend sliders are locked together.
-     *
-     * When both previous values are non-zero (`> 0.001f`), scales proportionally so the L/R
-     * balance ratio is preserved. Otherwise mirrors [changedNew] equally.
+     * Computes the paired slider value when scaling proportionally.
      */
     fun linkedBlend(changedNew: Float, changedOld: Float, otherOld: Float): Float {
         val target = changedNew.coerceIn(0f, 1f)
@@ -70,15 +83,38 @@ object ChannelMix {
     }
 
     /**
+     * Computes the paired slider value in [LeftRightLockMode.LINKED], preserving the
+     * relative difference/offset (`otherOld - changedOld`) between Left and Right.
+     */
+    fun linkedOffset(changedNew: Float, changedOld: Float, otherOld: Float): Float {
+        val offset = otherOld - changedOld
+        return (changedNew + offset).coerceIn(0f, 1f)
+    }
+
+    /**
+     * Maps a single merged `Original (L + R)` slider value (`0f..1f`) to balanced `(left, right)`
+     * weights so `100% Original` corresponds to unit-gain `0.5 * L + 0.5 * R`.
+     */
+    fun mergedWeights(originalPercent: Float): Pair<Float, Float> {
+        val half = originalPercent.coerceIn(0f, 1f) * 0.5f
+        return half to half
+    }
+
+    /**
      * Processes one stereo frame `(l, r)` and returns the output `(outL, outR)`.
      *
-     * Note: [MonitorVersion.PHASE_CANCELLED] overrides [ChannelMode] and writes
-     * the exact same `0.5 * (L - R)` mono sample to both L and R channels (in-phase dual-mono).
+     * - [MonitorVersion.ORIGINAL] always returns unmodified stereo `(l, r)`.
+     * - [MonitorVersion.PHASE_CANCELLED] always returns in-phase dual-mono `0.5 * (L - R)`.
+     * - [MonitorVersion.CUSTOM] applies [ChannelMixParams.mode] and blend weights.
      */
     fun mixFrame(l: Float, r: Float, params: ChannelMixParams): Pair<Float, Float> {
-        if (params.version == MonitorVersion.PHASE_CANCELLED) {
-            val d = PhaseCancel.diff(l, r)
-            return d to d
+        when (params.version) {
+            MonitorVersion.ORIGINAL -> return l.coerceIn(-1f, 1f) to r.coerceIn(-1f, 1f)
+            MonitorVersion.PHASE_CANCELLED -> {
+                val d = PhaseCancel.diff(l, r)
+                return d to d
+            }
+            MonitorVersion.CUSTOM -> Unit
         }
 
         return when (params.mode) {
@@ -110,12 +146,21 @@ object ChannelMix {
 
     /** Same as [mixFrame] with an allocation-free output array `[outL, outR]`. */
     fun mixFrameInto(l: Float, r: Float, params: ChannelMixParams, out: FloatArray) {
-        if (params.version == MonitorVersion.PHASE_CANCELLED) {
-            val d = PhaseCancel.diff(l, r)
-            out[0] = d
-            out[1] = d
-            return
+        when (params.version) {
+            MonitorVersion.ORIGINAL -> {
+                out[0] = l.coerceIn(-1f, 1f)
+                out[1] = r.coerceIn(-1f, 1f)
+                return
+            }
+            MonitorVersion.PHASE_CANCELLED -> {
+                val d = PhaseCancel.diff(l, r)
+                out[0] = d
+                out[1] = d
+                return
+            }
+            MonitorVersion.CUSTOM -> Unit
         }
+
         when (params.mode) {
             ChannelMode.STEREO -> {
                 out[0] = l.coerceIn(-1f, 1f)

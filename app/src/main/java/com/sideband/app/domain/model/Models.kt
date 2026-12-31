@@ -47,6 +47,14 @@ enum class ThemeMode {
     SYSTEM,
     LIGHT,
     DARK,
+    AMOLED_DARK,
+    HIGH_CONTRAST,
+}
+
+enum class WaveformDisplayMode {
+    FULL,
+    COMPACT,
+    PROGRESS_BAR,
 }
 
 sealed class SourceError(message: String, cause: Throwable? = null) : Exception(message, cause) {
