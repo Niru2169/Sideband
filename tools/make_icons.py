@@ -15,7 +15,7 @@ import statistics
 from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC = ROOT / "icons" / "SidebandIconFull.png"
+SRC = ROOT / "icons" / "SidebandIconSolid.png"
 RES = ROOT / "app" / "src" / "main" / "res"
 PREVIEW_OUT = Path(
     r"C:\Users\User\.gemini\antigravity\brain\09110844-8731-4e0d-b420-69241398b119\scratch\icon_preview.png"
