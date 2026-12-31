@@ -2,6 +2,7 @@ package com.sideband.app.ui.player
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
@@ -791,7 +792,10 @@ private fun PlayerPillDock(
 
             HorizontalPager(
                 state = pagerState,
-                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize(animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec()),
             ) { page ->
                 when (page) {
                     // Page 1: Transport & Loop
@@ -1036,14 +1040,22 @@ private fun PlayerPillDock(
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 repeat(4) { i ->
                     val active = pagerState.currentPage == i
+                    val dotWidth by animateDpAsState(
+                        targetValue = if (active) 18.dp else 6.dp,
+                        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                        label = "dockDotWidth",
+                    )
+                    val dotColor by animateColorAsState(
+                        targetValue = if (active) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
+                        animationSpec = tween(durationMillis = 220),
+                        label = "dockDotColor",
+                    )
                     Box(
                         modifier = Modifier
-                            .size(width = if (active) 18.dp else 6.dp, height = 6.dp)
+                            .size(width = dotWidth, height = 6.dp)
                             .clip(CircleShape)
-                            .background(
-                                if (active) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
-                            ),
+                            .background(dotColor),
                     )
                 }
             }
