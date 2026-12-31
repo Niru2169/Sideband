@@ -3,6 +3,7 @@ package com.sideband.app.ui.player
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.sideband.app.audio.dsp.ChannelMode
+import com.sideband.app.audio.dsp.LeftRightLockMode
 import com.sideband.app.audio.dsp.MonitorVersion
 import com.sideband.app.audio.piano.PianoSynth
 import com.sideband.app.audio.player.PlayerEngine
@@ -18,6 +19,7 @@ import com.sideband.app.data.status.ProcessingJob
 import com.sideband.app.data.status.ProcessingStatus
 import com.sideband.app.domain.model.ExportFormat
 import com.sideband.app.domain.model.ExportVersion
+import com.sideband.app.domain.model.WaveformDisplayMode
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -107,7 +109,9 @@ class PlayerViewModel @Inject constructor(
     fun nudgeBy(deltaMs: Long) = playerEngine.nudgeBy(deltaMs)
     fun setMonitorVersion(version: MonitorVersion) = playerEngine.setMonitorVersion(version)
     fun setChannelMode(mode: ChannelMode) = playerEngine.setChannelMode(mode)
-    fun setCustomBlend(l: Float, r: Float, d: Float) = playerEngine.setCustomBlend(l, r, d)
+    fun setCustomBlend(l: Float, r: Float, d: Float, lockMode: LeftRightLockMode) =
+        playerEngine.setCustomBlend(l, r, d, lockMode)
+    fun setLrLockMode(lockMode: LeftRightLockMode) = playerEngine.setLrLockMode(lockMode)
     fun setSpeed(speed: Float) = playerEngine.setSpeed(speed)
     fun setTranspose(st: Int, cents: Int = playerState.value.transposeCents) =
         playerEngine.setTranspose(st, cents)
@@ -130,6 +134,18 @@ class PlayerViewModel @Inject constructor(
                 else -> 0
             }
             settingsRepository.setResumeRewindMs(next)
+        }
+    }
+
+    fun cycleWaveformMode() {
+        viewModelScope.launch {
+            val current = settingsRepository.settings.first().waveformMode
+            val next = when (current) {
+                WaveformDisplayMode.FULL -> WaveformDisplayMode.COMPACT
+                WaveformDisplayMode.COMPACT -> WaveformDisplayMode.PROGRESS_BAR
+                WaveformDisplayMode.PROGRESS_BAR -> WaveformDisplayMode.FULL
+            }
+            settingsRepository.setWaveformMode(next)
         }
     }
 

@@ -1,5 +1,20 @@
 package com.sideband.app.ui.player
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -32,8 +47,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.LinearScale
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Piano
@@ -43,6 +57,7 @@ import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonGroupDefaults
@@ -53,7 +68,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
@@ -77,6 +91,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,6 +99,7 @@ import androidx.compose.ui.unit.dp
 import com.sideband.app.R
 import com.sideband.app.audio.dsp.ChannelMix
 import com.sideband.app.audio.dsp.ChannelMode
+import com.sideband.app.audio.dsp.LeftRightLockMode
 import com.sideband.app.audio.dsp.MonitorVersion
 import com.sideband.app.audio.piano.PianoSynth
 import com.sideband.app.audio.player.PlayerUiState
@@ -93,7 +109,10 @@ import com.sideband.app.data.export.ExportUiState
 import com.sideband.app.data.settings.AppSettings
 import com.sideband.app.domain.model.ExportFormat
 import com.sideband.app.domain.model.ExportVersion
+import com.sideband.app.domain.model.WaveformDisplayMode
 import com.sideband.app.domain.util.TimeFormat
+import com.sideband.app.ui.components.HintTooltip
+import com.sideband.app.ui.components.SquigglyProgressBar
 import com.sideband.app.ui.components.TrackThumbnail
 import kotlin.math.roundToInt
 
@@ -116,9 +135,10 @@ fun PlayerScreen(
     onSeek: (Long) -> Unit,
     onNudge: (Long) -> Unit,
     onCycleResumeRewind: () -> Unit,
+    onCycleWaveformMode: () -> Unit,
     onSelectVersion: (MonitorVersion) -> Unit,
     onSelectChannelMode: (ChannelMode) -> Unit,
-    onSetCustomBlend: (Float, Float, Float) -> Unit,
+    onSetCustomBlend: (Float, Float, Float, LeftRightLockMode) -> Unit,
     onSetSpeed: (Float) -> Unit,
     onSetTranspose: (Int, Int) -> Unit,
     onResetSpeedAndPitch: () -> Unit,
@@ -179,6 +199,9 @@ fun PlayerScreen(
     }
 
     val isLocalImportInProgress = track.isPreview && track.sourceUrl.startsWith("content://")
+    val hasPeaks = !track.isPreview && peaks.isNotEmpty()
+    val dur = state.durationMs.coerceAtLeast(1L)
+    val playFrac = (state.positionMs.toFloat() / dur).coerceIn(0f, 1f)
 
     Column(
         modifier = modifier
@@ -223,8 +246,10 @@ fun PlayerScreen(
                 }
             }
             Box {
-                IconButton(onClick = { menuExpanded = true }) {
-                    Icon(Icons.Rounded.MoreVert, contentDescription = "More options")
+                HintTooltip(hint = "Download, export, or settings") {
+                    IconButton(onClick = { menuExpanded = true }) {
+                        Icon(Icons.Rounded.MoreVert, contentDescription = "More options")
+                    }
                 }
                 DropdownMenu(
                     expanded = menuExpanded,
@@ -334,8 +359,10 @@ fun PlayerScreen(
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         modifier = Modifier.weight(1f),
                     )
-                    IconButton(onClick = onClearError, modifier = Modifier.size(28.dp)) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp))
+                    HintTooltip(hint = "Dismiss error") {
+                        IconButton(onClick = onClearError, modifier = Modifier.size(28.dp)) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp))
+                        }
                     }
                 }
             }
@@ -343,30 +370,56 @@ fun PlayerScreen(
 
         Spacer(Modifier.height(14.dp))
 
-        // Waveform (or preview placeholder + plain slider scrubber)
-        if (!track.isPreview && peaks.isNotEmpty()) {
-            WaveformView(
-                peaks = peaks,
-                positionMs = state.positionMs,
-                durationMs = state.durationMs,
-                loop = state.loop,
-                markers = markers,
-                onSeek = onSeek,
-                onSetLoopA = onSetLoopA,
-                onSetLoopB = onSetLoopB,
-            )
+        // 3-level waveform display (Full / Compact / Squiggly progress bar)
+        if (hasPeaks) {
+            when (settings.waveformMode) {
+                WaveformDisplayMode.FULL, WaveformDisplayMode.COMPACT -> {
+                    val targetHeight by animateDpAsState(
+                        targetValue = if (settings.waveformMode == WaveformDisplayMode.FULL) 148.dp else 72.dp,
+                        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                        label = "waveformHeight",
+                    )
+                    WaveformView(
+                        peaks = peaks,
+                        positionMs = state.positionMs,
+                        durationMs = state.durationMs,
+                        loop = state.loop,
+                        markers = markers,
+                        onSeek = onSeek,
+                        onSetLoopA = onSetLoopA,
+                        onSetLoopB = onSetLoopB,
+                        height = targetHeight,
+                    )
+                }
+                WaveformDisplayMode.PROGRESS_BAR -> {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        SquigglyProgressBar(
+                            progress = playFrac,
+                            isPlaying = state.isPlaying,
+                            loopStartFrac = state.loop.aMs?.let { (it.toFloat() / dur).coerceIn(0f, 1f) },
+                            loopEndFrac = state.loop.bMs?.let { (it.toFloat() / dur).coerceIn(0f, 1f) },
+                            onSeekFraction = { frac -> onSeek((frac * dur).toLong()) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                        )
+                    }
+                }
+            }
         } else {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                 shape = RoundedCornerShape(20.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(120.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(16.dp),
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 18.dp),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -376,27 +429,44 @@ fun PlayerScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Spacer(Modifier.height(8.dp))
-                    val dur = state.durationMs.coerceAtLeast(1L).toFloat()
-                    Slider(
-                        value = (state.positionMs.toFloat() / dur).coerceIn(0f, 1f),
-                        onValueChange = { onSeek((it * dur).toLong()) },
+                    Spacer(Modifier.height(10.dp))
+                    SquigglyProgressBar(
+                        progress = playFrac,
+                        isPlaying = state.isPlaying,
+                        onSeekFraction = { frac -> onSeek((frac * dur).toLong()) },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
         }
 
-        // Precision timestamp readout (MM:SS.d)
+        // Timestamp readout + 3-level waveform view toggle
         Spacer(Modifier.height(6.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = TimeFormat.mmssd(state.positionMs),
                 style = MaterialTheme.typography.labelLarge,
             )
+            if (hasPeaks) {
+                val (modeIcon, modeLabel) = when (settings.waveformMode) {
+                    WaveformDisplayMode.FULL -> Icons.Rounded.GraphicEq to "Full"
+                    WaveformDisplayMode.COMPACT -> Icons.Rounded.ViewAgenda to "Compact"
+                    WaveformDisplayMode.PROGRESS_BAR -> Icons.Rounded.LinearScale to "Bar"
+                }
+                HintTooltip(hint = "Switch waveform view (Full / Compact / Bar)") {
+                    AssistChip(
+                        onClick = onCycleWaveformMode,
+                        leadingIcon = {
+                            Icon(modeIcon, contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                        label = { Text(modeLabel, style = MaterialTheme.typography.labelSmall) },
+                    )
+                }
+            }
             Text(
                 text = TimeFormat.mmssd(state.durationMs),
                 style = MaterialTheme.typography.labelLarge,
@@ -404,72 +474,74 @@ fun PlayerScreen(
             )
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
 
-        // Expressive connected ToggleButton group (Original vs. Phase-Cancelled)
-        val isOrig = state.mixParams.version == MonitorVersion.ORIGINAL
+        // 3-pill mode selector: Original | Phase-Cancelled | Custom Mix
+        val activeVersion = state.mixParams.version
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
         ) {
-            ToggleButton(
-                checked = isOrig,
-                onCheckedChange = { onSelectVersion(MonitorVersion.ORIGINAL) },
-                shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
-                modifier = Modifier.weight(1f),
-            ) {
-                Text(
-                    stringResource(R.string.player_original),
-                    fontWeight = if (isOrig) FontWeight.Bold else FontWeight.Medium,
-                    maxLines = 1,
-                )
+            HintTooltip(hint = "Unmodified stereo original", modifier = Modifier.weight(1f)) {
+                ToggleButton(
+                    checked = activeVersion == MonitorVersion.ORIGINAL,
+                    onCheckedChange = { onSelectVersion(MonitorVersion.ORIGINAL) },
+                    shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        stringResource(R.string.player_original),
+                        fontWeight = if (activeVersion == MonitorVersion.ORIGINAL) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
-            ToggleButton(
-                checked = !isOrig,
-                onCheckedChange = { onSelectVersion(MonitorVersion.PHASE_CANCELLED) },
-                shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
-                modifier = Modifier.weight(1f),
-            ) {
-                Text(
-                    stringResource(R.string.player_phase_cancelled),
-                    fontWeight = if (!isOrig) FontWeight.Bold else FontWeight.Medium,
-                    maxLines = 1,
-                )
+            HintTooltip(hint = "Pure L−R phase cancellation", modifier = Modifier.weight(1.25f)) {
+                ToggleButton(
+                    checked = activeVersion == MonitorVersion.PHASE_CANCELLED,
+                    onCheckedChange = { onSelectVersion(MonitorVersion.PHASE_CANCELLED) },
+                    shapes = ButtonGroupDefaults.connectedMiddleButtonShapes(),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        stringResource(R.string.player_phase_cancelled),
+                        fontWeight = if (activeVersion == MonitorVersion.PHASE_CANCELLED) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            HintTooltip(hint = "Use your custom channel mix & blend", modifier = Modifier.weight(1f)) {
+                ToggleButton(
+                    checked = activeVersion == MonitorVersion.CUSTOM,
+                    onCheckedChange = { onSelectVersion(MonitorVersion.CUSTOM) },
+                    shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        "Custom Mix",
+                        fontWeight = if (activeVersion == MonitorVersion.CUSTOM) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
 
         Spacer(Modifier.height(14.dp))
 
-        // Expressive Cookie9Sided Play/Pause button (with expressive LoadingIndicator when buffering)
+        // Animated Play/Pause button: Cookie9Sided shape rotates & pulses gently while playing; icon stays upright & morphs
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier.size(74.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                FilledIconButton(
-                    onClick = onTogglePlayPause,
-                    shape = MaterialShapes.Cookie9Sided.toShape(),
-                    modifier = Modifier.size(74.dp),
-                ) {
-                    if (state.isBuffering) {
-                        LoadingIndicator(
-                            modifier = Modifier.size(34.dp),
-                            color = MaterialTheme.colorScheme.onPrimary,
-                        )
-                    } else {
-                        Icon(
-                            imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (state.isPlaying) stringResource(R.string.player_pause)
-                            else stringResource(R.string.player_play),
-                            modifier = Modifier.size(36.dp),
-                        )
-                    }
-                }
-            }
+            AnimatedPlayPauseButton(
+                isPlaying = state.isPlaying,
+                isBuffering = state.isBuffering,
+                onClick = onTogglePlayPause,
+            )
         }
 
         Spacer(Modifier.height(16.dp))
@@ -576,6 +648,97 @@ fun PlayerScreen(
     }
 }
 
+@Composable
+private fun AnimatedPlayPauseButton(
+    isPlaying: Boolean,
+    isBuffering: Boolean,
+    onClick: () -> Unit,
+) {
+    val infinite = rememberInfiniteTransition(label = "playBtnAnim")
+    val spinAngle by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 12_000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "cookieSpin",
+    )
+    val pulse by infinite.animateFloat(
+        initialValue = 1.0f,
+        targetValue = 1.055f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1_100),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "cookiePulse",
+    )
+    val activeScale by animateFloatAsState(
+        targetValue = if (isPlaying) pulse else 1f,
+        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        label = "activeScale",
+    )
+    val bgColor by animateColorAsState(
+        targetValue = if (isPlaying) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
+        animationSpec = tween(durationMillis = 280),
+        label = "playBg",
+    )
+    val fgColor by animateColorAsState(
+        targetValue = if (isPlaying) MaterialTheme.colorScheme.onSecondary else MaterialTheme.colorScheme.onPrimary,
+        animationSpec = tween(durationMillis = 280),
+        label = "playFg",
+    )
+
+    HintTooltip(hint = if (isPlaying) "Pause playback" else "Start playback") {
+        Box(
+            modifier = Modifier
+                .size(78.dp)
+                .graphicsLayer {
+                    scaleX = activeScale
+                    scaleY = activeScale
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            // Rotating scalloped background shape
+            Surface(
+                shape = MaterialShapes.Cookie9Sided.toShape(),
+                color = bgColor,
+                onClick = onClick,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        rotationZ = if (isPlaying) spinAngle else 0f
+                    },
+            ) {}
+
+            // Upright morphing icon centered above the rotating shape
+            if (isBuffering) {
+                LoadingIndicator(
+                    modifier = Modifier.size(34.dp),
+                    color = fgColor,
+                )
+            } else {
+                AnimatedContent(
+                    targetState = isPlaying,
+                    transitionSpec = {
+                        (scaleIn(initialScale = 0.7f) + fadeIn()) togetherWith
+                            (scaleOut(targetScale = 0.7f) + fadeOut())
+                    },
+                    label = "playPauseMorph",
+                ) { playing ->
+                    Icon(
+                        imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (playing) stringResource(R.string.player_pause)
+                        else stringResource(R.string.player_play),
+                        tint = fgColor,
+                        modifier = Modifier.size(38.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun PlayerPillDock(
@@ -635,7 +798,7 @@ private fun PlayerPillDock(
                     0 -> Column(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -643,88 +806,107 @@ private fun PlayerPillDock(
                         ) {
                             NudgePill("-1s", { onNudge(-1000L) }, { onNudge(-longPressStepMs.toLong()) })
                             NudgePill("-100ms", { onNudge(-100L) }, { onNudge(-longPressStepMs.toLong()) })
-                            FilledIconButton(
-                                onClick = onTogglePlayPause,
-                                modifier = Modifier.size(44.dp),
-                            ) {
-                                Icon(
-                                    if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = null,
-                                )
+                            HintTooltip(hint = if (state.isPlaying) "Pause" else "Play") {
+                                FilledIconButton(
+                                    onClick = onTogglePlayPause,
+                                    modifier = Modifier.size(44.dp),
+                                ) {
+                                    Icon(
+                                        if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                        contentDescription = null,
+                                    )
+                                }
                             }
                             NudgePill("+100ms", { onNudge(100L) }, { onNudge(longPressStepMs.toLong()) })
                             NudgePill("+1s", { onNudge(1000L) }, { onNudge(longPressStepMs.toLong()) })
                         }
+                        Text(
+                            text = "Hold nudges for ±${longPressStepMs}ms",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
 
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            AssistChip(
-                                onClick = onSetLoopA,
-                                label = {
-                                    Text(
-                                        state.loop.aMs?.let { "A ${TimeFormat.mmssd(it)}" }
-                                            ?: stringResource(R.string.player_loop_set_a),
-                                    )
-                                },
-                            )
-                            AssistChip(
-                                onClick = onSetLoopB,
-                                label = {
-                                    Text(
-                                        state.loop.bMs?.let { "B ${TimeFormat.mmssd(it)}" }
-                                            ?: stringResource(R.string.player_loop_set_b),
-                                    )
-                                },
-                            )
-                            FilterChip(
-                                selected = state.loop.enabled,
-                                onClick = onToggleLoop,
-                                enabled = state.loop.isValid || state.loop.enabled,
-                                leadingIcon = { Icon(Icons.Rounded.Repeat, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                                label = {
-                                    Text(
-                                        if (state.loop.enabled) stringResource(R.string.player_loop_on)
-                                        else stringResource(R.string.player_loop_off),
-                                    )
-                                },
-                            )
-                            if (state.loop.aMs != null || state.loop.bMs != null) {
+                            HintTooltip(hint = "Set loop start marker at playhead") {
                                 AssistChip(
-                                    onClick = onClearLoop,
-                                    label = { Text(stringResource(R.string.player_loop_clear)) },
+                                    onClick = onSetLoopA,
+                                    label = {
+                                        Text(
+                                            state.loop.aMs?.let { "A ${TimeFormat.mmssd(it)}" }
+                                                ?: stringResource(R.string.player_loop_set_a),
+                                        )
+                                    },
                                 )
                             }
-                            AssistChip(
-                                onClick = onOpenLoopSheet,
-                                label = {
-                                    val countTxt = if (state.loop.targetRepeats != null) {
-                                        stringResource(R.string.player_loop_count_target, state.loop.repeatCount, state.loop.targetRepeats)
-                                    } else {
-                                        stringResource(R.string.player_loop_count, state.loop.repeatCount)
-                                    }
-                                    val gapSec = if (state.loop.gapMs == 0L) "0s" else "${state.loop.gapMs / 1000.0}s"
-                                    Text("$countTxt · ${stringResource(R.string.player_loop_gap, gapSec)}")
-                                },
-                            )
-                            FilterChip(
-                                selected = resumeRewindMs > 0,
-                                onClick = onCycleResumeRewind,
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.Replay, contentDescription = null, modifier = Modifier.size(16.dp))
-                                },
-                                label = {
-                                    val txt = when (resumeRewindMs) {
-                                        0 -> "↺ Off"
-                                        500 -> "↺ 0.5s"
-                                        1000 -> "↺ 1s"
-                                        2000 -> "↺ 2s"
-                                        else -> "↺ ${resumeRewindMs}ms"
-                                    }
-                                    Text(txt)
-                                },
-                            )
+                            HintTooltip(hint = "Set loop end marker at playhead") {
+                                AssistChip(
+                                    onClick = onSetLoopB,
+                                    label = {
+                                        Text(
+                                            state.loop.bMs?.let { "B ${TimeFormat.mmssd(it)}" }
+                                                ?: stringResource(R.string.player_loop_set_b),
+                                        )
+                                    },
+                                )
+                            }
+                            HintTooltip(hint = "Toggle A–B section loop") {
+                                FilterChip(
+                                    selected = state.loop.enabled,
+                                    onClick = onToggleLoop,
+                                    enabled = state.loop.isValid || state.loop.enabled,
+                                    leadingIcon = { Icon(Icons.Rounded.Repeat, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                    label = {
+                                        Text(
+                                            if (state.loop.enabled) stringResource(R.string.player_loop_on)
+                                            else stringResource(R.string.player_loop_off),
+                                        )
+                                    },
+                                )
+                            }
+                            if (state.loop.aMs != null || state.loop.bMs != null) {
+                                HintTooltip(hint = "Clear A and B loop markers") {
+                                    AssistChip(
+                                        onClick = onClearLoop,
+                                        label = { Text(stringResource(R.string.player_loop_clear)) },
+                                    )
+                                }
+                            }
+                            HintTooltip(hint = "Configure loop repeat count and pause gap") {
+                                AssistChip(
+                                    onClick = onOpenLoopSheet,
+                                    label = {
+                                        val countTxt = if (state.loop.targetRepeats != null) {
+                                            stringResource(R.string.player_loop_count_target, state.loop.repeatCount, state.loop.targetRepeats)
+                                        } else {
+                                            stringResource(R.string.player_loop_count, state.loop.repeatCount)
+                                        }
+                                        val gapSec = if (state.loop.gapMs == 0L) "0s" else "${state.loop.gapMs / 1000.0}s"
+                                        Text("$countTxt · ${stringResource(R.string.player_loop_gap, gapSec)}")
+                                    },
+                                )
+                            }
+                            HintTooltip(hint = "Rewind slightly whenever playback resumes") {
+                                FilterChip(
+                                    selected = resumeRewindMs > 0,
+                                    onClick = onCycleResumeRewind,
+                                    leadingIcon = {
+                                        Icon(Icons.Rounded.Replay, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    },
+                                    label = {
+                                        val txt = when (resumeRewindMs) {
+                                            0 -> "↺ Off"
+                                            500 -> "↺ 0.5s"
+                                            1000 -> "↺ 1s"
+                                            2000 -> "↺ 2s"
+                                            else -> "↺ ${resumeRewindMs}ms"
+                                        }
+                                        Text(txt)
+                                    },
+                                )
+                            }
                         }
                     }
 
@@ -780,7 +962,7 @@ private fun PlayerPillDock(
                         )
                     }
 
-                    // Page 3: Channel Mix
+                    // Page 3: Channel Mix (redundant "Switch to Original" note removed)
                     2 -> Column(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -788,7 +970,7 @@ private fun PlayerPillDock(
                     ) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             val activeMode = state.mixParams.mode
-                            val isOrig = state.mixParams.version == MonitorVersion.ORIGINAL
+                            val isCustom = state.mixParams.version == MonitorVersion.CUSTOM
                             listOf(
                                 ChannelMode.STEREO to stringResource(R.string.player_mix_stereo),
                                 ChannelMode.LEFT_ONLY to stringResource(R.string.player_mix_left),
@@ -796,23 +978,18 @@ private fun PlayerPillDock(
                                 ChannelMode.MONO_SUM to stringResource(R.string.player_mix_mono_sum),
                             ).forEach { (mode, label) ->
                                 FilterChip(
-                                    selected = isOrig && activeMode == mode,
+                                    selected = isCustom && activeMode == mode,
                                     onClick = { onSelectChannelMode(mode) },
                                     label = { Text(label) },
                                 )
                             }
                         }
-                        FilledTonalButton(onClick = onOpenCustomMix) {
-                            Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.player_mix_custom_button))
-                        }
-                        if (state.mixParams.version == MonitorVersion.PHASE_CANCELLED) {
-                            Text(
-                                "Switch to Original to hear channel mix changes.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                        HintTooltip(hint = "Adjust Left, Right, and L−R blend sliders") {
+                            FilledTonalButton(onClick = onOpenCustomMix) {
+                                Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(stringResource(R.string.player_mix_custom_button))
+                            }
                         }
                     }
 
@@ -823,27 +1000,33 @@ private fun PlayerPillDock(
                             .padding(vertical = 10.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                     ) {
-                        OutlinedButton(onClick = onOpenMarkers) {
-                            Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Markers")
+                        HintTooltip(hint = "Add and jump to timestamped notes") {
+                            OutlinedButton(onClick = onOpenMarkers) {
+                                Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Markers")
+                            }
                         }
-                        OutlinedButton(onClick = onTogglePiano) {
-                            Icon(Icons.Rounded.Piano, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Piano")
+                        HintTooltip(hint = "Show collapsible 1-octave reference piano") {
+                            OutlinedButton(onClick = onTogglePiano) {
+                                Icon(Icons.Rounded.Piano, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Piano")
+                            }
                         }
-                        OutlinedButton(
-                            onClick = onExportOrDownload,
-                            enabled = !isLocalImportInProgress,
-                        ) {
-                            Icon(
-                                if (state.track?.isPreview == true) Icons.Rounded.Download else Icons.Rounded.Save,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (state.track?.isPreview == true) "Save" else "Export")
+                        HintTooltip(hint = if (state.track?.isPreview == true) "Download track to analyze offline" else "Export audio to your Sideband folder") {
+                            OutlinedButton(
+                                onClick = onExportOrDownload,
+                                enabled = !isLocalImportInProgress,
+                            ) {
+                                Icon(
+                                    if (state.track?.isPreview == true) Icons.Rounded.Download else Icons.Rounded.Save,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (state.track?.isPreview == true) "Save" else "Export")
+                            }
                         }
                     }
                 }
@@ -894,13 +1077,14 @@ private fun NudgePill(
 @Composable
 private fun CustomBlendSheet(
     state: PlayerUiState,
-    onBlendChange: (Float, Float, Float) -> Unit,
+    onBlendChange: (Float, Float, Float, LeftRightLockMode) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var left by remember { mutableFloatStateOf(state.mixParams.leftWeight) }
     var right by remember { mutableFloatStateOf(state.mixParams.rightWeight) }
     var diff by remember { mutableFloatStateOf(state.mixParams.diffWeight) }
-    var lockLR by remember { mutableStateOf(false) }
+    var lockMode by remember { mutableStateOf(state.mixParams.lrLockMode) }
+    var mergedOriginal by remember { mutableFloatStateOf((state.mixParams.leftWeight + state.mixParams.rightWeight).coerceIn(0f, 1f)) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -921,55 +1105,109 @@ private fun CustomBlendSheet(
             )
             Spacer(Modifier.height(14.dp))
 
-            Text(stringResource(R.string.player_mix_left_pct, (left * 100).roundToInt()))
-            Slider(
-                value = left,
-                onValueChange = { newL ->
-                    if (lockLR) {
-                        right = ChannelMix.linkedBlend(newL, left, right)
-                    }
-                    left = newL
-                    onBlendChange(left, right, diff)
-                },
-            )
-
+            // 3-state L/R lock selector: Independent | Linked | Merged
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
             ) {
-                IconToggleButton(
-                    checked = lockLR,
-                    onCheckedChange = { lockLR = it },
-                ) {
-                    Icon(
-                        imageVector = if (lockLR) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
-                        contentDescription = if (lockLR) "Unlock Left and Right" else "Lock Left and Right",
-                    )
+                HintTooltip(hint = "Move Left and Right independently", modifier = Modifier.weight(1f)) {
+                    ToggleButton(
+                        checked = lockMode == LeftRightLockMode.INDEPENDENT,
+                        onCheckedChange = {
+                            if (lockMode == LeftRightLockMode.MERGED) {
+                                val (l, r) = ChannelMix.mergedWeights(mergedOriginal)
+                                left = l
+                                right = r
+                            }
+                            lockMode = LeftRightLockMode.INDEPENDENT
+                            onBlendChange(left, right, diff, lockMode)
+                        },
+                        shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Independent", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
-                Text(
-                    text = if (lockLR) "L & R linked" else "Link L & R",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (lockLR) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                HintTooltip(hint = "Move Left and Right together preserving their offset", modifier = Modifier.weight(1f)) {
+                    ToggleButton(
+                        checked = lockMode == LeftRightLockMode.LINKED,
+                        onCheckedChange = {
+                            if (lockMode == LeftRightLockMode.MERGED) {
+                                val (l, r) = ChannelMix.mergedWeights(mergedOriginal)
+                                left = l
+                                right = r
+                            }
+                            lockMode = LeftRightLockMode.LINKED
+                            onBlendChange(left, right, diff, lockMode)
+                        },
+                        shapes = ButtonGroupDefaults.connectedMiddleButtonShapes(),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Linked", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                HintTooltip(hint = "Combine Left and Right into one Original slider", modifier = Modifier.weight(1f)) {
+                    ToggleButton(
+                        checked = lockMode == LeftRightLockMode.MERGED,
+                        onCheckedChange = {
+                            mergedOriginal = (left + right).coerceIn(0f, 1f)
+                            val (l, r) = ChannelMix.mergedWeights(mergedOriginal)
+                            left = l
+                            right = r
+                            lockMode = LeftRightLockMode.MERGED
+                            onBlendChange(left, right, diff, lockMode)
+                        },
+                        shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Merged", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            if (lockMode == LeftRightLockMode.MERGED) {
+                Text("Original (L + R): ${(mergedOriginal * 100).roundToInt()}%")
+                Slider(
+                    value = mergedOriginal,
+                    onValueChange = { orig ->
+                        mergedOriginal = orig
+                        val (l, r) = ChannelMix.mergedWeights(orig)
+                        left = l
+                        right = r
+                        onBlendChange(left, right, diff, lockMode)
+                    },
+                )
+            } else {
+                Text(stringResource(R.string.player_mix_left_pct, (left * 100).roundToInt()))
+                Slider(
+                    value = left,
+                    onValueChange = { newL ->
+                        if (lockMode == LeftRightLockMode.LINKED) {
+                            right = ChannelMix.linkedOffset(newL, left, right)
+                        }
+                        left = newL
+                        onBlendChange(left, right, diff, lockMode)
+                    },
+                )
+
+                Text(stringResource(R.string.player_mix_right_pct, (right * 100).roundToInt()))
+                Slider(
+                    value = right,
+                    onValueChange = { newR ->
+                        if (lockMode == LeftRightLockMode.LINKED) {
+                            left = ChannelMix.linkedOffset(newR, right, left)
+                        }
+                        right = newR
+                        onBlendChange(left, right, diff, lockMode)
+                    },
                 )
             }
 
-            Text(stringResource(R.string.player_mix_right_pct, (right * 100).roundToInt()))
-            Slider(
-                value = right,
-                onValueChange = { newR ->
-                    if (lockLR) {
-                        left = ChannelMix.linkedBlend(newR, right, left)
-                    }
-                    right = newR
-                    onBlendChange(left, right, diff)
-                },
-            )
-
             Spacer(Modifier.height(6.dp))
             Text(stringResource(R.string.player_mix_diff_pct, (diff * 100).roundToInt()))
-            Slider(value = diff, onValueChange = { diff = it; onBlendChange(left, right, diff) })
+            Slider(value = diff, onValueChange = { diff = it; onBlendChange(left, right, diff, lockMode) })
 
             if (left + right + diff > 1.001f) {
                 Spacer(Modifier.height(6.dp))
@@ -1080,20 +1318,24 @@ private fun MarkersSheet(
                                         style = MaterialTheme.typography.bodyMedium,
                                         modifier = Modifier.weight(1f),
                                     )
-                                    IconButton(
-                                        onClick = {
-                                            editing = m
-                                            draftLabel = m.label
-                                        },
-                                        modifier = Modifier.size(32.dp),
-                                    ) {
-                                        Icon(Icons.Rounded.Edit, contentDescription = "Edit", modifier = Modifier.size(18.dp))
+                                    HintTooltip(hint = "Edit marker label") {
+                                        IconButton(
+                                            onClick = {
+                                                editing = m
+                                                draftLabel = m.label
+                                            },
+                                            modifier = Modifier.size(32.dp),
+                                        ) {
+                                            Icon(Icons.Rounded.Edit, contentDescription = "Edit", modifier = Modifier.size(18.dp))
+                                        }
                                     }
-                                    IconButton(
-                                        onClick = { onDelete(m.id) },
-                                        modifier = Modifier.size(32.dp),
-                                    ) {
-                                        Icon(Icons.Rounded.Delete, contentDescription = "Delete", modifier = Modifier.size(18.dp))
+                                    HintTooltip(hint = "Delete marker") {
+                                        IconButton(
+                                            onClick = { onDelete(m.id) },
+                                            modifier = Modifier.size(32.dp),
+                                        ) {
+                                            Icon(Icons.Rounded.Delete, contentDescription = "Delete", modifier = Modifier.size(18.dp))
+                                        }
                                     }
                                 }
                             }

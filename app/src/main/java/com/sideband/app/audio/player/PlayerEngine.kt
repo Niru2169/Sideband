@@ -22,6 +22,7 @@ import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.sideband.app.audio.dsp.ChannelMixParams
 import com.sideband.app.audio.dsp.ChannelMode
+import com.sideband.app.audio.dsp.LeftRightLockMode
 import com.sideband.app.audio.dsp.MonitorVersion
 import com.sideband.app.data.db.LoopDao
 import com.sideband.app.data.db.LoopEntity
@@ -426,23 +427,39 @@ class PlayerEngine @Inject constructor(
     }
 
     fun setMonitorVersion(version: MonitorVersion) {
-        updateMixParams { it.copy(version = version) }
+        updateMixParams { current ->
+            if (version == MonitorVersion.CUSTOM && current.mode == ChannelMode.STEREO) {
+                current.copy(version = version, mode = ChannelMode.CUSTOM)
+            } else {
+                current.copy(version = version)
+            }
+        }
     }
 
     fun setChannelMode(mode: ChannelMode) {
-        updateMixParams { it.copy(version = MonitorVersion.ORIGINAL, mode = mode) }
+        updateMixParams { it.copy(version = MonitorVersion.CUSTOM, mode = mode) }
     }
 
-    fun setCustomBlend(left: Float, right: Float, diff: Float) {
+    fun setCustomBlend(
+        left: Float,
+        right: Float,
+        diff: Float,
+        lockMode: LeftRightLockMode = _state.value.mixParams.lrLockMode,
+    ) {
         updateMixParams {
             it.copy(
-                version = MonitorVersion.ORIGINAL,
+                version = MonitorVersion.CUSTOM,
                 mode = ChannelMode.CUSTOM,
                 leftWeight = left.coerceIn(0f, 1f),
                 rightWeight = right.coerceIn(0f, 1f),
                 diffWeight = diff.coerceIn(0f, 1f),
+                lrLockMode = lockMode,
             )
         }
+    }
+
+    fun setLrLockMode(lockMode: LeftRightLockMode) {
+        updateMixParams { it.copy(lrLockMode = lockMode) }
     }
 
     private fun updateMixParams(transform: (ChannelMixParams) -> ChannelMixParams) {

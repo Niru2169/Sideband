@@ -1,5 +1,8 @@
 package com.sideband.app.ui.player
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -13,13 +16,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,17 +39,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.sideband.app.audio.player.LoopState
 import com.sideband.app.data.db.MarkerEntity
+import com.sideband.app.ui.components.HintTooltip
 import kotlin.math.abs
 
 /**
  * Zoomable amplitude waveform with playhead scrubbing, A–B loop region shading +
- * draggable A/B handles, and tappable timestamped marker pins.
+ * draggable A/B handles, tappable timestamped marker pins, and zoom controls
+ * with a fixed-width middle slot for the reset-zoom button.
  */
 @Composable
 fun WaveformView(
@@ -56,9 +64,9 @@ fun WaveformView(
     onSetLoopA: (Long) -> Unit,
     onSetLoopB: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    height: Dp = 148.dp,
 ) {
     var zoom by remember { mutableFloatStateOf(1f) }
-    // Start of visible window as a fraction of total duration [0..1 - 1/zoom]
     var scrollFrac by remember { mutableFloatStateOf(0f) }
     var draggingHandle by remember { mutableStateOf<Char?>(null) }
 
@@ -70,7 +78,6 @@ fun WaveformView(
     val markerColor = MaterialTheme.colorScheme.error
     val bgColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
 
-    // Keep playhead visible inside the zoomed window during playback
     val playFrac = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     val windowWidth = 1f / zoom
     LaunchedEffect(playFrac, zoom) {
@@ -84,7 +91,7 @@ fun WaveformView(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(148.dp)
+            .height(height)
             .clip(RoundedCornerShape(18.dp))
             .background(bgColor),
     ) {
@@ -107,7 +114,6 @@ fun WaveformView(
                         val w = 1f / zoom
                         val frac = (scrollFrac + (offset.x / size.width) * w).coerceIn(0f, 1f)
                         val tappedMs = (frac * durationMs).toLong()
-                        // Snap to marker if tapped near one
                         val hitMarker = markers.minByOrNull { m ->
                             val mf = m.positionMs.toFloat() / durationMs
                             val mx = ((mf - scrollFrac) / w) * size.width
@@ -159,7 +165,6 @@ fun WaveformView(
             val centerY = h / 2f
             val visWidth = 1f / zoom
 
-            // Shaded A-B loop region
             if (durationMs > 0L && loop.aMs != null && loop.bMs != null && loop.bMs > loop.aMs) {
                 val aFrac = loop.aMs.toFloat() / durationMs
                 val bFrac = loop.bMs.toFloat() / durationMs
@@ -174,7 +179,6 @@ fun WaveformView(
                 }
             }
 
-            // Amplitude bars
             val peakPairs = peaks.size / 2
             if (peakPairs > 0) {
                 val barWidth = 3f
@@ -198,8 +202,8 @@ fun WaveformView(
                     val x = b * step + step / 2f
                     val barFrac = scrollFrac + (x / w) * visWidth
                     val color = if (barFrac <= playFrac) playedColor else unplayedColor
-                    val topY = (centerY - maxV * centerY * 0.85f).coerceIn(6f, centerY - 2f)
-                    val botY = (centerY - minV * centerY * 0.85f).coerceIn(centerY + 2f, h - 6f)
+                    val topY = (centerY - maxV * centerY * 0.85f).coerceIn(4f, centerY - 2f)
+                    val botY = (centerY - minV * centerY * 0.85f).coerceIn(centerY + 2f, h - 4f)
                     drawLine(
                         color = color,
                         start = Offset(x, topY),
@@ -210,7 +214,6 @@ fun WaveformView(
                 }
             }
 
-            // Marker pins
             if (durationMs > 0L) {
                 for (m in markers) {
                     val mf = m.positionMs.toFloat() / durationMs
@@ -224,20 +227,19 @@ fun WaveformView(
                     )
                     drawCircle(
                         color = markerColor,
-                        radius = 7f,
-                        center = Offset(x, 12f),
+                        radius = 6f,
+                        center = Offset(x, 10f),
                     )
                 }
             }
 
-            // Loop A / B draggable handle lines
             if (durationMs > 0L) {
                 loop.aMs?.let { a ->
                     val af = a.toFloat() / durationMs
                     if (af in scrollFrac..(scrollFrac + visWidth)) {
                         val x = ((af - scrollFrac) / visWidth) * w
                         drawLine(loopEdge, Offset(x, 0f), Offset(x, h), strokeWidth = 4f)
-                        drawCircle(loopEdge, radius = 10f, center = Offset(x, h - 12f))
+                        drawCircle(loopEdge, radius = 8f, center = Offset(x, h - 10f))
                     }
                 }
                 loop.bMs?.let { b ->
@@ -245,12 +247,11 @@ fun WaveformView(
                     if (bf in scrollFrac..(scrollFrac + visWidth)) {
                         val x = ((bf - scrollFrac) / visWidth) * w
                         drawLine(loopEdge, Offset(x, 0f), Offset(x, h), strokeWidth = 4f)
-                        drawCircle(loopEdge, radius = 10f, center = Offset(x, h - 12f))
+                        drawCircle(loopEdge, radius = 8f, center = Offset(x, h - 10f))
                     }
                 }
             }
 
-            // Playhead
             if (playFrac in scrollFrac..(scrollFrac + visWidth)) {
                 val px = ((playFrac - scrollFrac) / visWidth) * w
                 drawLine(
@@ -263,42 +264,83 @@ fun WaveformView(
             }
         }
 
-        // Compact +/- zoom buttons in top-right corner
+        // Zoom controls with fixed-width middle slot so '-' and '+' never shift when Reset hides
         Row(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(6.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (zoom > 1.05f) {
-                Text(
-                    text = "${"%.1f".format(zoom)}×",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(end = 2.dp),
-                )
+            HintTooltip(hint = "Zoom out waveform") {
+                FilledTonalIconButton(
+                    onClick = {
+                        zoom = (zoom / 2f).coerceAtLeast(1f)
+                        val w = 1f / zoom
+                        scrollFrac = scrollFrac.coerceIn(0f, (1f - w).coerceAtLeast(0f))
+                    },
+                    modifier = Modifier.size(28.dp),
+                ) {
+                    Icon(Icons.Rounded.ZoomOut, contentDescription = "Zoom out", modifier = Modifier.size(16.dp))
+                }
             }
-            FilledTonalIconButton(
-                onClick = {
-                    zoom = (zoom / 2f).coerceAtLeast(1f)
-                    val w = 1f / zoom
-                    scrollFrac = scrollFrac.coerceIn(0f, (1f - w).coerceAtLeast(0f))
-                },
-                modifier = Modifier.size(28.dp),
+
+            // Reserved fixed slot for the reset-zoom button (keeps '-' and '+' at static positions)
+            Box(
+                modifier = Modifier
+                    .width(54.dp)
+                    .height(28.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.ZoomOut, contentDescription = "Zoom out", modifier = Modifier.size(16.dp))
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = zoom > 1.05f,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                ) {
+                    HintTooltip(hint = "Reset zoom to 1×") {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            onClick = {
+                                zoom = 1f
+                                scrollFrac = 0f
+                            },
+                            modifier = Modifier.height(26.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Refresh,
+                                    contentDescription = "Reset zoom",
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                                Text(
+                                    text = "${if (zoom >= 10f) "${zoom.toInt()}" else "%.1f".format(zoom)}×",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                            }
+                        }
+                    }
+                }
             }
-            FilledTonalIconButton(
-                onClick = {
-                    val next = (zoom * 2f).coerceAtMost(64f)
-                    val w = 1f / next
-                    zoom = next
-                    scrollFrac = (playFrac - w / 2f).coerceIn(0f, (1f - w).coerceAtLeast(0f))
-                },
-                modifier = Modifier.size(28.dp),
-            ) {
-                Icon(Icons.Rounded.ZoomIn, contentDescription = "Zoom in", modifier = Modifier.size(16.dp))
+
+            HintTooltip(hint = "Zoom in waveform") {
+                FilledTonalIconButton(
+                    onClick = {
+                        val next = (zoom * 2f).coerceAtMost(64f)
+                        val w = 1f / next
+                        zoom = next
+                        scrollFrac = (playFrac - w / 2f).coerceIn(0f, (1f - w).coerceAtLeast(0f))
+                    },
+                    modifier = Modifier.size(28.dp),
+                ) {
+                    Icon(Icons.Rounded.ZoomIn, contentDescription = "Zoom in", modifier = Modifier.size(16.dp))
+                }
             }
         }
     }

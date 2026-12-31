@@ -44,6 +44,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.sideband.app.R
 import com.sideband.app.audio.piano.PianoSynth
+import com.sideband.app.ui.components.HintTooltip
 
 private val WHITE_SEMITONES = intArrayOf(0, 2, 4, 5, 7, 9, 11)
 private val WHITE_NAMES = arrayOf("C", "D", "E", "F", "G", "A", "B")
@@ -98,20 +99,24 @@ fun PianoKeyboardCard(
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = { onOctaveChange(octave - 1) },
-                        enabled = octave > 1,
-                        modifier = Modifier.size(32.dp),
-                    ) {
-                        Icon(Icons.Rounded.Remove, contentDescription = "Octave down", modifier = Modifier.size(18.dp))
+                    HintTooltip(hint = "Lower octave") {
+                        IconButton(
+                            onClick = { onOctaveChange(octave - 1) },
+                            enabled = octave > 1,
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            Icon(Icons.Rounded.Remove, contentDescription = "Octave down", modifier = Modifier.size(18.dp))
+                        }
                     }
                     Text("C$octave", style = MaterialTheme.typography.labelLarge)
-                    IconButton(
-                        onClick = { onOctaveChange(octave + 1) },
-                        enabled = octave < 7,
-                        modifier = Modifier.size(32.dp),
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = "Octave up", modifier = Modifier.size(18.dp))
+                    HintTooltip(hint = "Higher octave") {
+                        IconButton(
+                            onClick = { onOctaveChange(octave + 1) },
+                            enabled = octave < 7,
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = "Octave up", modifier = Modifier.size(18.dp))
+                        }
                     }
                     Spacer(Modifier.width(4.dp))
                     FilterChip(
@@ -119,8 +124,10 @@ fun PianoKeyboardCard(
                         onClick = onToggleLabels,
                         label = { Text(stringResource(R.string.player_piano_labels), style = MaterialTheme.typography.labelSmall) },
                     )
-                    IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close piano", modifier = Modifier.size(18.dp))
+                    HintTooltip(hint = "Hide piano keyboard") {
+                        IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Close piano", modifier = Modifier.size(18.dp))
+                        }
                     }
                 }
             }

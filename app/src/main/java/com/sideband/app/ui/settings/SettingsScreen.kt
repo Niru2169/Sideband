@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -37,9 +38,11 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
@@ -69,9 +72,42 @@ import com.sideband.app.data.update.UpdateStatus
 import com.sideband.app.data.update.UpdateUiState
 import com.sideband.app.domain.model.ExportFormat
 import com.sideband.app.domain.model.ThemeMode
+import com.sideband.app.domain.util.FuzzySearch
 import com.sideband.app.domain.util.TimeFormat
+import com.sideband.app.ui.components.HintTooltip
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+
+private enum class SettingsSectionId(val title: String, val keywords: List<String>) {
+    SEARCH(
+        title = "Search",
+        keywords = listOf(
+            "search", "live suggestions", "autocomplete", "youtube", "typing", "clear search history", "recent",
+        ),
+    ),
+    PLAYER(
+        title = "Player",
+        keywords = listOf(
+            "player", "nudge", "long press", "step", "ms", "rewind on resume", "pause",
+            "piano", "a4", "reference pitch", "hz", "tuning", "key labels", "keyboard",
+        ),
+    ),
+    LIBRARY_EXPORT(
+        title = "Library & Export",
+        keywords = listOf(
+            "library", "export", "format", "wav", "mp3", "m4a", "quality", "kbps", "bitrate",
+            "folder", "directory", "nomedia", "saf", "save",
+        ),
+    ),
+    GENERAL(
+        title = "General",
+        keywords = listOf(
+            "general", "theme", "appearance", "system", "light", "dark", "amoled", "black", "oled",
+            "high contrast", "accessibility", "dynamic color", "wallpaper", "teal", "yellow",
+            "cache", "storage", "clear cache", "about", "version", "updates", "github", "auto check",
+        ),
+    ),
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -103,10 +139,30 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val clearedMsg = stringResource(R.string.settings_cache_cleared)
 
+    var searchQuery by rememberSaveable { mutableStateOf("") }
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
     var playerExpanded by rememberSaveable { mutableStateOf(false) }
     var libraryExpanded by rememberSaveable { mutableStateOf(false) }
     var generalExpanded by rememberSaveable { mutableStateOf(false) }
+
+    val isSearching = searchQuery.isNotBlank()
+    val matchedSections = remember(searchQuery) {
+        if (searchQuery.isBlank()) {
+            SettingsSectionId.entries
+        } else {
+            SettingsSectionId.entries
+                .mapNotNull { sec ->
+                    val s = FuzzySearch.score(
+                        searchQuery,
+                        sec.title,
+                        *sec.keywords.toTypedArray(),
+                    )
+                    if (s > 0) sec to s else null
+                }
+                .sortedByDescending { it.second }
+                .map { it.first }
+        }
+    }
 
     val folderPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree(),
@@ -142,312 +198,353 @@ fun SettingsScreen(
                 )
             }
 
-            // 1. Search settings
             item {
-                val summary = if (settings.liveSuggestions) "Live suggestions on" else "Live suggestions off"
-                ExpandableSettingsSection(
-                    icon = Icons.Rounded.Search,
-                    title = "Search",
-                    summary = summary,
-                    expanded = searchExpanded,
-                    onToggle = { searchExpanded = !searchExpanded },
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Live suggestions", style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                "Show YouTube autocomplete suggestions while typing",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(
-                            checked = settings.liveSuggestions,
-                            onCheckedChange = onSetLiveSuggestions,
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            onClearSearchHistory {
-                                scope.launch { snackbar.showSnackbar("Search history cleared") }
-                            }
-                        },
-                    ) {
-                        Text("Clear search history")
-                    }
-                }
-            }
-
-            // 2. Player settings
-            item {
-                val rewindLabel = when (settings.resumeRewindMs) {
-                    0 -> "rewind off"
-                    500 -> "rewind 0.5s"
-                    1000 -> "rewind 1s"
-                    2000 -> "rewind 2s"
-                    else -> "rewind ${settings.resumeRewindMs}ms"
-                }
-                ExpandableSettingsSection(
-                    icon = Icons.Rounded.GraphicEq,
-                    title = "Player",
-                    summary = "Nudge ±${settings.longPressStepMs}ms · $rewindLabel · A=${settings.pianoA4Hz}Hz",
-                    expanded = playerExpanded,
-                    onToggle = { playerExpanded = !playerExpanded },
-                ) {
-                    Text(stringResource(R.string.settings_long_press_nudge), style = MaterialTheme.typography.bodyMedium)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(50, 250).forEach { ms ->
-                            FilterChip(
-                                selected = settings.longPressStepMs == ms,
-                                onClick = { onSetLongPressStepMs(ms) },
-                                label = { Text("±$ms ms") },
-                            )
-                        }
-                    }
-                    Text("Rewind on resume", style = MaterialTheme.typography.bodyMedium)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(
-                            0 to "Off",
-                            500 to "0.5s",
-                            1000 to "1s",
-                            2000 to "2s",
-                        ).forEach { (ms, label) ->
-                            FilterChip(
-                                selected = settings.resumeRewindMs == ms,
-                                onClick = { onSetResumeRewindMs(ms) },
-                                label = { Text(label) },
-                            )
-                        }
-                    }
-                    Text(
-                        "${stringResource(R.string.settings_piano_a4)}: ${settings.pianoA4Hz} Hz",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Slider(
-                        value = settings.pianoA4Hz.toFloat(),
-                        onValueChange = { onSetPianoA4Hz(it.roundToInt()) },
-                        valueRange = 432f..445f,
-                        steps = 12,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text("Show piano key labels", style = MaterialTheme.typography.bodyMedium)
-                        Switch(
-                            checked = settings.pianoLabels,
-                            onCheckedChange = onSetPianoLabels,
-                        )
-                    }
-                }
-            }
-
-            // 3. Library & Export settings
-            item {
-                val folderShort = folderLabel ?: "No folder chosen"
-                ExpandableSettingsSection(
-                    icon = Icons.Rounded.LibraryMusic,
-                    title = "Library & Export",
-                    summary = "${settings.exportFormat.label} · $folderShort",
-                    expanded = libraryExpanded,
-                    onToggle = { libraryExpanded = !libraryExpanded },
-                ) {
-                    Text(stringResource(R.string.settings_default_format), style = MaterialTheme.typography.bodyMedium)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ExportFormat.entries.forEach { f ->
-                            FilterChip(
-                                selected = settings.exportFormat == f,
-                                onClick = { onSetExportFormat(f) },
-                                label = { Text(f.label) },
-                            )
-                        }
-                    }
-                    Text(stringResource(R.string.settings_mp3_quality), style = MaterialTheme.typography.bodyMedium)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(192, 320).forEach { k ->
-                            FilterChip(
-                                selected = settings.mp3Kbps == k,
-                                onClick = { onSetMp3Kbps(k) },
-                                label = { Text("$k kbps") },
-                            )
-                        }
-                    }
-                    Text(stringResource(R.string.settings_m4a_quality), style = MaterialTheme.typography.bodyMedium)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(192, 256).forEach { k ->
-                            FilterChip(
-                                selected = settings.m4aKbps == k,
-                                onClick = { onSetM4aKbps(k) },
-                                label = { Text("$k kbps") },
-                            )
-                        }
-                    }
-                    Text(stringResource(R.string.settings_export_folder), style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        folderLabel ?: "Not chosen yet",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    OutlinedButton(
-                        onClick = {
-                            val initial = runCatching {
-                                DocumentsContract.buildDocumentUri(
-                                    "com.android.externalstorage.documents",
-                                    "primary:Documents",
-                                )
-                            }.getOrNull()
-                            folderPicker.launch(initial)
-                        },
-                    ) {
-                        Icon(Icons.Rounded.FolderOpen, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.export_choose_folder))
-                    }
-                }
-            }
-
-            // 4. General (Appearance, Storage & About)
-            item {
-                val themeLabel = when (settings.themeMode) {
-                    ThemeMode.SYSTEM -> "System"
-                    ThemeMode.LIGHT -> "Light"
-                    ThemeMode.DARK -> "Dark"
-                }
-                ExpandableSettingsSection(
-                    icon = Icons.Rounded.Tune,
-                    title = "General",
-                    summary = "$themeLabel · Cache ${TimeFormat.bytes(cacheBytes)}",
-                    expanded = generalExpanded,
-                    onToggle = { generalExpanded = !generalExpanded },
-                ) {
-                    Text(stringResource(R.string.settings_theme_mode), style = MaterialTheme.typography.bodyMedium)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(
-                            ThemeMode.SYSTEM to stringResource(R.string.settings_theme_system),
-                            ThemeMode.LIGHT to stringResource(R.string.settings_theme_light),
-                            ThemeMode.DARK to stringResource(R.string.settings_theme_dark),
-                        ).forEach { (mode, label) ->
-                            FilterChip(
-                                selected = settings.themeMode == mode,
-                                onClick = { onSetThemeMode(mode) },
-                                label = { Text(label) },
-                            )
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(stringResource(R.string.settings_dynamic_color), style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                stringResource(R.string.settings_dynamic_color_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(
-                            checked = settings.dynamicColor,
-                            onCheckedChange = onSetDynamicColor,
-                        )
-                    }
-                    HorizontalDivider()
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            stringResource(R.string.settings_cache_size, TimeFormat.bytes(cacheBytes)),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        OutlinedButton(
-                            onClick = {
-                                onClearCache {
-                                    scope.launch { snackbar.showSnackbar(clearedMsg) }
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("Search settings…") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            HintTooltip(hint = "Clear search") {
+                                IconButton(onClick = { searchQuery = "" }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Clear search")
                                 }
-                            },
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(28.dp),
+                )
+            }
+
+            if (matchedSections.isEmpty()) {
+                item {
+                    Text(
+                        text = "No matching settings",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 16.dp),
+                    )
+                }
+            }
+
+            matchedSections.forEach { sectionId ->
+                when (sectionId) {
+                    SettingsSectionId.SEARCH -> item(key = "sec_search") {
+                        val summary = if (settings.liveSuggestions) "Live suggestions on" else "Live suggestions off"
+                        ExpandableSettingsSection(
+                            icon = Icons.Rounded.Search,
+                            title = "Search",
+                            summary = summary,
+                            expanded = isSearching || searchExpanded,
+                            onToggle = { searchExpanded = !searchExpanded },
                         ) {
-                            Text(stringResource(R.string.settings_clear_cache))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Live suggestions", style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        "Show YouTube autocomplete suggestions while typing",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Switch(
+                                    checked = settings.liveSuggestions,
+                                    onCheckedChange = onSetLiveSuggestions,
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    onClearSearchHistory {
+                                        scope.launch { snackbar.showSnackbar("Search history cleared") }
+                                    }
+                                },
+                            ) {
+                                Text("Clear search history")
+                            }
                         }
                     }
-                    HorizontalDivider()
-                    Text(stringResource(R.string.settings_about_title), style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        "Version ${BuildConfig.VERSION_NAME}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    Text(
-                        stringResource(R.string.settings_about_body),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Check for updates automatically", style = MaterialTheme.typography.bodyMedium)
+
+                    SettingsSectionId.PLAYER -> item(key = "sec_player") {
+                        val rewindLabel = when (settings.resumeRewindMs) {
+                            0 -> "rewind off"
+                            500 -> "rewind 0.5s"
+                            1000 -> "rewind 1s"
+                            2000 -> "rewind 2s"
+                            else -> "rewind ${settings.resumeRewindMs}ms"
+                        }
+                        ExpandableSettingsSection(
+                            icon = Icons.Rounded.GraphicEq,
+                            title = "Player",
+                            summary = "Nudge ±${settings.longPressStepMs}ms · $rewindLabel · A=${settings.pianoA4Hz}Hz",
+                            expanded = isSearching || playerExpanded,
+                            onToggle = { playerExpanded = !playerExpanded },
+                        ) {
+                            Text(stringResource(R.string.settings_long_press_nudge), style = MaterialTheme.typography.bodyMedium)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(50, 250).forEach { ms ->
+                                    FilterChip(
+                                        selected = settings.longPressStepMs == ms,
+                                        onClick = { onSetLongPressStepMs(ms) },
+                                        label = { Text("±$ms ms") },
+                                    )
+                                }
+                            }
+                            Text("Rewind on resume", style = MaterialTheme.typography.bodyMedium)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(
+                                    0 to "Off",
+                                    500 to "0.5s",
+                                    1000 to "1s",
+                                    2000 to "2s",
+                                ).forEach { (ms, label) ->
+                                    FilterChip(
+                                        selected = settings.resumeRewindMs == ms,
+                                        onClick = { onSetResumeRewindMs(ms) },
+                                        label = { Text(label) },
+                                    )
+                                }
+                            }
                             Text(
-                                "Notify when a newer version is released on GitHub",
+                                "${stringResource(R.string.settings_piano_a4)}: ${settings.pianoA4Hz} Hz",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            Slider(
+                                value = settings.pianoA4Hz.toFloat(),
+                                onValueChange = { onSetPianoA4Hz(it.roundToInt()) },
+                                valueRange = 432f..445f,
+                                steps = 12,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text("Show piano key labels", style = MaterialTheme.typography.bodyMedium)
+                                Switch(
+                                    checked = settings.pianoLabels,
+                                    onCheckedChange = onSetPianoLabels,
+                                )
+                            }
+                        }
+                    }
+
+                    SettingsSectionId.LIBRARY_EXPORT -> item(key = "sec_library") {
+                        val folderShort = folderLabel ?: "No folder chosen"
+                        ExpandableSettingsSection(
+                            icon = Icons.Rounded.LibraryMusic,
+                            title = "Library & Export",
+                            summary = "${settings.exportFormat.label} · $folderShort",
+                            expanded = isSearching || libraryExpanded,
+                            onToggle = { libraryExpanded = !libraryExpanded },
+                        ) {
+                            Text(stringResource(R.string.settings_default_format), style = MaterialTheme.typography.bodyMedium)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ExportFormat.entries.forEach { f ->
+                                    FilterChip(
+                                        selected = settings.exportFormat == f,
+                                        onClick = { onSetExportFormat(f) },
+                                        label = { Text(f.label) },
+                                    )
+                                }
+                            }
+                            Text(stringResource(R.string.settings_mp3_quality), style = MaterialTheme.typography.bodyMedium)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(192, 320).forEach { k ->
+                                    FilterChip(
+                                        selected = settings.mp3Kbps == k,
+                                        onClick = { onSetMp3Kbps(k) },
+                                        label = { Text("$k kbps") },
+                                    )
+                                }
+                            }
+                            Text(stringResource(R.string.settings_m4a_quality), style = MaterialTheme.typography.bodyMedium)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(192, 256).forEach { k ->
+                                    FilterChip(
+                                        selected = settings.m4aKbps == k,
+                                        onClick = { onSetM4aKbps(k) },
+                                        label = { Text("$k kbps") },
+                                    )
+                                }
+                            }
+                            Text(stringResource(R.string.settings_export_folder), style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                folderLabel ?: "Not chosen yet",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                        }
-                        Switch(
-                            checked = settings.autoCheckUpdates,
-                            onCheckedChange = onSetAutoCheckUpdates,
-                        )
-                    }
-                    when (val us = updateState.status) {
-                        is UpdateStatus.Checking -> {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            OutlinedButton(
+                                onClick = {
+                                    val initial = runCatching {
+                                        DocumentsContract.buildDocumentUri(
+                                            "com.android.externalstorage.documents",
+                                            "primary:Documents",
+                                        )
+                                    }.getOrNull()
+                                    folderPicker.launch(initial)
+                                },
                             ) {
-                                LoadingIndicator(modifier = Modifier.size(20.dp))
-                                Text("Checking for updates…", style = MaterialTheme.typography.bodySmall)
+                                Icon(Icons.Rounded.FolderOpen, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text(stringResource(R.string.export_choose_folder))
                             }
                         }
-                        is UpdateStatus.Available -> {
-                            OutlinedButton(onClick = onOpenUpdateSheet) {
-                                Text("View update (${us.info.tagName})")
-                            }
+                    }
+
+                    SettingsSectionId.GENERAL -> item(key = "sec_general") {
+                        val themeLabel = when (settings.themeMode) {
+                            ThemeMode.SYSTEM -> "System"
+                            ThemeMode.LIGHT -> "Light"
+                            ThemeMode.DARK -> "Dark"
+                            ThemeMode.AMOLED_DARK -> "AMOLED Dark"
+                            ThemeMode.HIGH_CONTRAST -> "High Contrast"
                         }
-                        is UpdateStatus.Downloading -> {
-                            OutlinedButton(onClick = onOpenUpdateSheet) {
-                                Text("Downloading update (${us.progressPercent}%)")
+                        ExpandableSettingsSection(
+                            icon = Icons.Rounded.Tune,
+                            title = "General",
+                            summary = "$themeLabel · Cache ${TimeFormat.bytes(cacheBytes)}",
+                            expanded = isSearching || generalExpanded,
+                            onToggle = { generalExpanded = !generalExpanded },
+                        ) {
+                            Text(stringResource(R.string.settings_theme_mode), style = MaterialTheme.typography.bodyMedium)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(
+                                    ThemeMode.SYSTEM to stringResource(R.string.settings_theme_system),
+                                    ThemeMode.LIGHT to stringResource(R.string.settings_theme_light),
+                                    ThemeMode.DARK to stringResource(R.string.settings_theme_dark),
+                                    ThemeMode.AMOLED_DARK to "AMOLED Dark",
+                                    ThemeMode.HIGH_CONTRAST to "High Contrast",
+                                ).forEach { (mode, label) ->
+                                    FilterChip(
+                                        selected = settings.themeMode == mode,
+                                        onClick = { onSetThemeMode(mode) },
+                                        label = { Text(label) },
+                                    )
+                                }
                             }
-                        }
-                        is UpdateStatus.ReadyToInstall -> {
-                            OutlinedButton(onClick = onOpenUpdateSheet) {
-                                Text("Install update (${us.info.tagName})")
-                            }
-                        }
-                        else -> {
-                            OutlinedButton(onClick = onCheckForUpdates) {
-                                Text("Check for updates")
-                            }
-                            if (us is UpdateStatus.UpToDate) {
-                                Text(
-                                    us.message,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.primary,
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(stringResource(R.string.settings_dynamic_color), style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        if (settings.themeMode == ThemeMode.HIGH_CONTRAST) {
+                                            "Disabled in High Contrast for maximum readability"
+                                        } else {
+                                            stringResource(R.string.settings_dynamic_color_desc)
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Switch(
+                                    checked = settings.dynamicColor,
+                                    onCheckedChange = onSetDynamicColor,
+                                    enabled = settings.themeMode != ThemeMode.HIGH_CONTRAST,
                                 )
-                            } else if (us is UpdateStatus.Error) {
+                            }
+                            HorizontalDivider()
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
                                 Text(
-                                    us.message,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error,
+                                    stringResource(R.string.settings_cache_size, TimeFormat.bytes(cacheBytes)),
+                                    style = MaterialTheme.typography.bodyMedium,
                                 )
+                                OutlinedButton(
+                                    onClick = {
+                                        onClearCache {
+                                            scope.launch { snackbar.showSnackbar(clearedMsg) }
+                                        }
+                                    },
+                                ) {
+                                    Text(stringResource(R.string.settings_clear_cache))
+                                }
+                            }
+                            HorizontalDivider()
+                            Text(stringResource(R.string.settings_about_title), style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Version ${BuildConfig.VERSION_NAME}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                stringResource(R.string.settings_about_body),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Check for updates automatically", style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        "Notify when a newer version is released on GitHub",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Switch(
+                                    checked = settings.autoCheckUpdates,
+                                    onCheckedChange = onSetAutoCheckUpdates,
+                                )
+                            }
+                            when (val us = updateState.status) {
+                                is UpdateStatus.Checking -> {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        LoadingIndicator(modifier = Modifier.size(20.dp))
+                                        Text("Checking for updates…", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
+                                is UpdateStatus.Available -> {
+                                    OutlinedButton(onClick = onOpenUpdateSheet) {
+                                        Text("View update (${us.info.tagName})")
+                                    }
+                                }
+                                is UpdateStatus.Downloading -> {
+                                    OutlinedButton(onClick = onOpenUpdateSheet) {
+                                        Text("Downloading update (${us.progressPercent}%)")
+                                    }
+                                }
+                                is UpdateStatus.ReadyToInstall -> {
+                                    OutlinedButton(onClick = onOpenUpdateSheet) {
+                                        Text("Install update (${us.info.tagName})")
+                                    }
+                                }
+                                else -> {
+                                    OutlinedButton(onClick = onCheckForUpdates) {
+                                        Text("Check for updates")
+                                    }
+                                    if (us is UpdateStatus.UpToDate) {
+                                        Text(
+                                            us.message,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    } else if (us is UpdateStatus.Error) {
+                                        Text(
+                                            us.message,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.error,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

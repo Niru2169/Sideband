@@ -346,6 +346,7 @@ private fun SidebandRoot(
                         onSeek = playerVm::seekTo,
                         onNudge = playerVm::nudgeBy,
                         onCycleResumeRewind = playerVm::cycleResumeRewind,
+                        onCycleWaveformMode = playerVm::cycleWaveformMode,
                         onSelectVersion = playerVm::setMonitorVersion,
                         onSelectChannelMode = playerVm::setChannelMode,
                         onSetCustomBlend = playerVm::setCustomBlend,

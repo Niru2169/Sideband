@@ -91,26 +91,45 @@ fun ExportSheet(
         }
     }
 
-    val asHeardSummary = remember(mixParams, speed, transposeSemitones, transposeCents) {
-        val parts = mutableListOf<String>()
-        val mixDesc = when {
-            mixParams.version == MonitorVersion.PHASE_CANCELLED -> "Phase-Cancelled"
-            mixParams.mode == ChannelMode.LEFT_ONLY -> "L Only"
-            mixParams.mode == ChannelMode.RIGHT_ONLY -> "R Only"
-            mixParams.mode == ChannelMode.MONO_SUM -> "Mono Sum"
-            mixParams.mode == ChannelMode.CUSTOM -> {
-                "Custom ${(mixParams.leftWeight * 100).toInt()}/${(mixParams.rightWeight * 100).toInt()}/${(mixParams.diffWeight * 100).toInt()}%"
+    val descriptionText = remember(version, mixParams, speed, transposeSemitones, transposeCents) {
+        when (version) {
+            ExportVersion.LR_MONO -> {
+                "Exports a single mono file with pure 0.5 × (L − R) phase-cancelled audio (no speed, pitch, or blend effects)."
             }
-            else -> "Stereo"
+            ExportVersion.ORIGINAL -> {
+                "Exports the pure unmodified stereo original track (no phase cancellation, speed, pitch, or blend effects)."
+            }
+            ExportVersion.BOTH -> {
+                "Exports two separate files — Original and L−R Mono — with pure audio (not layered together)."
+            }
+            ExportVersion.AS_HEARD -> {
+                val activeEffects = mutableListOf<String>()
+                when (mixParams.version) {
+                    MonitorVersion.PHASE_CANCELLED -> activeEffects.add("Phase-Cancelled")
+                    MonitorVersion.CUSTOM -> when (mixParams.mode) {
+                        ChannelMode.LEFT_ONLY -> activeEffects.add("L Only")
+                        ChannelMode.RIGHT_ONLY -> activeEffects.add("R Only")
+                        ChannelMode.MONO_SUM -> activeEffects.add("Mono Sum")
+                        ChannelMode.CUSTOM -> activeEffects.add(
+                            "Custom Mix ${(mixParams.leftWeight * 100).toInt()}/${(mixParams.rightWeight * 100).toInt()}/${(mixParams.diffWeight * 100).toInt()}%",
+                        )
+                        ChannelMode.STEREO -> Unit
+                    }
+                    MonitorVersion.ORIGINAL -> Unit
+                }
+                if (abs(speed - 1.0f) >= 0.005f) activeEffects.add("${"%.2f".format(speed)}×")
+                if (transposeSemitones != 0 || transposeCents != 0) {
+                    val stTxt = "${if (transposeSemitones >= 0) "+" else ""}$transposeSemitones st"
+                    val ctTxt = if (transposeCents != 0) " ${if (transposeCents > 0) "+" else ""}$transposeCents ct" else ""
+                    activeEffects.add(stTxt + ctTxt)
+                }
+                if (activeEffects.isEmpty()) {
+                    "No speed, pitch, or mix effects active — exports unmodified Original audio."
+                } else {
+                    "Bakes into one file: ${activeEffects.joinToString(" · ")}"
+                }
+            }
         }
-        parts.add(mixDesc)
-        if (abs(speed - 1.0f) >= 0.005f) parts.add("${"%.2f".format(speed)}×")
-        if (transposeSemitones != 0 || transposeCents != 0) {
-            val stTxt = "${if (transposeSemitones >= 0) "+" else ""}$transposeSemitones st"
-            val ctTxt = if (transposeCents != 0) " ${if (transposeCents > 0) "+" else ""}$transposeCents ct" else ""
-            parts.add(stTxt + ctTxt)
-        }
-        "Includes: ${parts.joinToString(" · ")}"
     }
 
     ModalBottomSheet(
@@ -126,8 +145,7 @@ fun ExportSheet(
             Text(stringResource(R.string.export_title), style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(4.dp))
             Text(
-                text = if (version == ExportVersion.AS_HEARD) asHeardSummary
-                else stringResource(R.string.export_pure_note),
+                text = descriptionText,
                 style = MaterialTheme.typography.bodySmall,
                 color = if (version == ExportVersion.AS_HEARD) MaterialTheme.colorScheme.primary
                 else MaterialTheme.colorScheme.onSurfaceVariant,

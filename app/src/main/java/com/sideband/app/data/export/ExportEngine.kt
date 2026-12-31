@@ -215,10 +215,10 @@ class ExportEngine @Inject constructor(
         if (version == ExportVersion.AS_HEARD) {
             val mixTag = when {
                 mixParams.version == MonitorVersion.PHASE_CANCELLED -> "L-R"
-                mixParams.mode == ChannelMode.LEFT_ONLY -> "L"
-                mixParams.mode == ChannelMode.RIGHT_ONLY -> "R"
-                mixParams.mode == ChannelMode.MONO_SUM -> "Mono"
-                mixParams.mode == ChannelMode.CUSTOM -> "Mix"
+                mixParams.version == MonitorVersion.CUSTOM && mixParams.mode == ChannelMode.LEFT_ONLY -> "L"
+                mixParams.version == MonitorVersion.CUSTOM && mixParams.mode == ChannelMode.RIGHT_ONLY -> "R"
+                mixParams.version == MonitorVersion.CUSTOM && mixParams.mode == ChannelMode.MONO_SUM -> "Mono"
+                mixParams.version == MonitorVersion.CUSTOM && mixParams.mode == ChannelMode.CUSTOM -> "Mix"
                 else -> null
             }
             val descriptor = FileNames.asHeardDescriptor(speed, semitones, cents, mixTag)

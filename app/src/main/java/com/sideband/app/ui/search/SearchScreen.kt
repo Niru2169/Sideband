@@ -72,6 +72,7 @@ import com.sideband.app.domain.model.SourceError
 import com.sideband.app.domain.model.TrackInfo
 import com.sideband.app.domain.util.TimeFormat
 import com.sideband.app.domain.util.YouTubeUrlParser
+import com.sideband.app.ui.components.HintTooltip
 
 @Composable
 fun SearchScreen(
@@ -123,8 +124,10 @@ fun SearchScreen(
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
             trailingIcon = {
                 if (state.query.isNotEmpty()) {
-                    IconButton(onClick = { onQueryChange("") }) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Clear")
+                    HintTooltip(hint = "Clear search") {
+                        IconButton(onClick = { onQueryChange("") }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Clear")
+                        }
                     }
                 }
             },
@@ -176,15 +179,17 @@ fun SearchScreen(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
-                            IconButton(
-                                onClick = { onQueryChange(suggestion) },
-                                modifier = Modifier.size(32.dp),
-                            ) {
-                                Icon(
-                                    Icons.Rounded.NorthWest,
-                                    contentDescription = "Fill query",
-                                    modifier = Modifier.size(16.dp),
-                                )
+                            HintTooltip(hint = "Insert into search bar") {
+                                IconButton(
+                                    onClick = { onQueryChange(suggestion) },
+                                    modifier = Modifier.size(32.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.NorthWest,
+                                        contentDescription = "Fill query",
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
                             }
                         }
                         if (idx < state.suggestions.size - 1 && idx < 7) {
@@ -434,11 +439,15 @@ private fun SearchResultCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            IconButton(onClick = onPreview) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = stringResource(R.string.search_preview))
+            HintTooltip(hint = "Stream preview without saving") {
+                IconButton(onClick = onPreview) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = stringResource(R.string.search_preview))
+                }
             }
-            IconButton(onClick = onDownload) {
-                Icon(Icons.Rounded.Download, contentDescription = stringResource(R.string.search_download))
+            HintTooltip(hint = "Choose quality and download") {
+                IconButton(onClick = onDownload) {
+                    Icon(Icons.Rounded.Download, contentDescription = stringResource(R.string.search_download))
+                }
             }
         }
     }

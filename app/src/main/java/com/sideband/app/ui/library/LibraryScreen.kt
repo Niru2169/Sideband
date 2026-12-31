@@ -51,6 +51,7 @@ import com.sideband.app.R
 import com.sideband.app.data.db.ExportEntity
 import com.sideband.app.data.db.TrackEntity
 import com.sideband.app.domain.util.TimeFormat
+import com.sideband.app.ui.components.HintTooltip
 import com.sideband.app.ui.components.TrackThumbnail
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -79,8 +80,10 @@ fun LibraryScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(stringResource(R.string.library_title), style = MaterialTheme.typography.headlineSmall)
-            IconButton(onClick = onImportAudio) {
-                Icon(Icons.Rounded.FileOpen, contentDescription = "Import audio file")
+            HintTooltip(hint = "Import local audio file") {
+                IconButton(onClick = onImportAudio) {
+                    Icon(Icons.Rounded.FileOpen, contentDescription = "Import audio file")
+                }
             }
         }
 
@@ -191,8 +194,10 @@ fun LibraryScreen(
                                         }
                                     }
                                 }
-                                IconButton(onClick = { trackToDelete = item.track }) {
-                                    Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.library_delete))
+                                HintTooltip(hint = "Delete downloaded track") {
+                                    IconButton(onClick = { trackToDelete = item.track }) {
+                                        Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.library_delete))
+                                    }
                                 }
                             }
 
@@ -232,28 +237,32 @@ fun LibraryScreen(
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     )
                                                 }
-                                                IconButton(
-                                                    onClick = {
-                                                        val send = Intent(Intent.ACTION_SEND).apply {
-                                                            type = when (exp.format) {
-                                                                "MP3" -> "audio/mpeg"
-                                                                "M4A" -> "audio/mp4"
-                                                                else -> "audio/x-wav"
+                                                HintTooltip(hint = "Share exported file") {
+                                                    IconButton(
+                                                        onClick = {
+                                                            val send = Intent(Intent.ACTION_SEND).apply {
+                                                                type = when (exp.format) {
+                                                                    "MP3" -> "audio/mpeg"
+                                                                    "M4A" -> "audio/mp4"
+                                                                    else -> "audio/x-wav"
+                                                                }
+                                                                putExtra(Intent.EXTRA_STREAM, Uri.parse(exp.uri))
+                                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                                             }
-                                                            putExtra(Intent.EXTRA_STREAM, Uri.parse(exp.uri))
-                                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                                        }
-                                                        context.startActivity(Intent.createChooser(send, exp.displayName))
-                                                    },
-                                                    modifier = Modifier.size(32.dp),
-                                                ) {
-                                                    Icon(Icons.Rounded.Share, contentDescription = stringResource(R.string.library_share), modifier = Modifier.size(18.dp))
+                                                            context.startActivity(Intent.createChooser(send, exp.displayName))
+                                                        },
+                                                        modifier = Modifier.size(32.dp),
+                                                    ) {
+                                                        Icon(Icons.Rounded.Share, contentDescription = stringResource(R.string.library_share), modifier = Modifier.size(18.dp))
+                                                    }
                                                 }
-                                                IconButton(
-                                                    onClick = { onDeleteExport(exp) },
-                                                    modifier = Modifier.size(32.dp),
-                                                ) {
-                                                    Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.library_delete), modifier = Modifier.size(18.dp))
+                                                HintTooltip(hint = "Delete exported file") {
+                                                    IconButton(
+                                                        onClick = { onDeleteExport(exp) },
+                                                        modifier = Modifier.size(32.dp),
+                                                    ) {
+                                                        Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.library_delete), modifier = Modifier.size(18.dp))
+                                                    }
                                                 }
                                             }
                                         }
