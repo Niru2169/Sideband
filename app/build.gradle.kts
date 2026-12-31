@@ -18,6 +18,10 @@ android {
         versionCode = 1
         versionName = "1.0.0"
 
+        val githubRepo = (project.findProperty("sideband.githubRepo") as String?) ?: "Niru2169/Sideband"
+        buildConfigField("String", "GITHUB_REPO", "\"$githubRepo\"")
+        buildConfigField("String", "GITHUB_RELEASES_URL", "\"https://github.com/$githubRepo/releases\"")
+
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         externalNativeBuild {

@@ -23,7 +23,8 @@ Native Android app (Kotlin + Jetpack Compose + **Material 3 Expressive**) for mu
   - *Channel Mix:* Stereo, Left Only, Right Only, Mono Sum, plus a Custom `L` / `R` / `L−R` percentage blend sheet with a **Left/Right lock toggle** (proportional scaling) and soft-clipping protection above 100%.
   - *Tools:* Timestamped Markers & Notes (Room), collapsible 1-octave multi-touch Reference Piano (`C1–C7`, `A4` adjustable `432–445 Hz`, zero audio-focus stealing), and Export/Download shortcut.
 - **Uncluttered SAF Export (Pure & "As heard") & Offline Library:** Export pure unmodified **L−R Mono**, **Original**, **Both**, or **As heard** (baking current channel mix, speed, and transpose settings via `OfflineRenderer`) as WAV, MP3 (`192`/`320 kbps`), or M4A (`192`/`256 kbps`) to a user-chosen SAF folder with `.nomedia`. Exports run on an app-level scope so closing the bottom sheet never cancels them.
-- **Adaptive Launcher Icon:** Built from `icons/SidebandIconFull.png` via [`tools/make_icons.py`](tools/make_icons.py) with `<adaptive-icon>` background, foreground, and Android 13+ monochrome layers.
+- **Adaptive Launcher Icon:** Built from `icons/SidebandIconSolid.png` via [`tools/make_icons.py`](tools/make_icons.py) with `<adaptive-icon>` background, foreground, and Android 13+ monochrome layers.
+- **In-App Updates (GitHub Releases):** Checks `BuildConfig.GITHUB_REPO` (`Niru2169/Sideband`, overridable via `-Psideband.githubRepo=owner/repo`) on launch (toggleable in Settings) and via the manual **Check for updates** button in Settings → General. Downloads the matching ABI APK (preferring `arm64-v8a` or falling back to `universal`) into `cacheDir/updates/` and hands off to Android's package installer via `FileProvider`. No API keys or external app stores required.
 
 ## Requirements & Tools Layout
 
@@ -70,7 +71,16 @@ $env:PYTHONPATH = 'D:\DevTools\pylibs'
 python tools/make_icons.py
 ```
 
-Raw GIMP source files (`icons/*.xcf`) are ignored via `.gitignore`; the source PNGs and generated mipmap assets are committed.
+Raw GIMP source files (`icons/*.xcf`) and `icons/.trashed/` are ignored via `.gitignore`; the source PNGs and generated mipmap assets are committed.
+
+## Publishing Updates via GitHub Releases
+
+1. Bump `versionCode` and `versionName` in `app/build.gradle.kts` and build the APKs.
+2. Tag and publish a GitHub Release (e.g., `v1.0.1`) with the APK assets attached:
+   ```powershell
+   gh release create v1.0.1 app\build\outputs\apk\debug\app-arm64-v8a-debug.apk app\build\outputs\apk\debug\app-x86_64-debug.apk app\build\outputs\apk\debug\app-universal-debug.apk --title "Sideband v1.0.1" --notes "Release notes here"
+   ```
+   (For release builds, attach your signed `release` APKs instead.)
 
 ## Licensing Notes
 

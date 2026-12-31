@@ -1,14 +1,18 @@
 package com.sideband.app.ui.settings
 
 import android.content.Context
+import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.sideband.app.data.db.SearchHistoryDao
 import com.sideband.app.data.export.ExportEngine
 import com.sideband.app.data.settings.AppSettings
 import com.sideband.app.data.settings.SettingsRepository
+import com.sideband.app.data.update.AppUpdateManager
+import com.sideband.app.data.update.UpdateUiState
 import com.sideband.app.domain.model.ExportFormat
 import com.sideband.app.domain.model.ThemeMode
+import com.sideband.app.domain.update.UpdateInfo
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -28,10 +32,13 @@ class SettingsViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val exportEngine: ExportEngine,
     private val searchHistoryDao: SearchHistoryDao,
+    private val updateManager: AppUpdateManager,
 ) : ViewModel() {
 
     val settings: StateFlow<AppSettings> = settingsRepository.settings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
+
+    val updateState: StateFlow<UpdateUiState> = updateManager.state
 
     private val _cacheBytes = MutableStateFlow(0L)
     val cacheBytes: StateFlow<Long> = _cacheBytes.asStateFlow()
@@ -92,6 +99,19 @@ class SettingsViewModel @Inject constructor(
             onDone()
         }
     }
+
+    fun setAutoCheckUpdates(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setAutoCheckUpdates(enabled) }
+    }
+
+    fun checkForUpdatesOnLaunch() = updateManager.checkForUpdates(manual = false)
+    fun checkForUpdates() = updateManager.checkForUpdates(manual = true)
+    fun downloadUpdate(info: UpdateInfo) = updateManager.downloadUpdate(info)
+    fun cancelUpdateDownload() = updateManager.cancelDownload()
+    fun dismissUpdateBanner() = updateManager.dismissBanner()
+    fun canInstallPackages(): Boolean = updateManager.canRequestPackageInstalls()
+    fun unknownSourcesIntent(): Intent = updateManager.createUnknownSourcesIntent()
+    fun installIntent(apkFile: File): Intent = updateManager.createInstallIntent(apkFile)
 
     fun refreshCacheSize() {
         viewModelScope.launch(Dispatchers.IO) {

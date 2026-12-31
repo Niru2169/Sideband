@@ -31,6 +31,7 @@ data class AppSettings(
     val pianoLabels: Boolean = true,
     val liveSuggestions: Boolean = true,
     val resumeRewindMs: Int = 0,
+    val autoCheckUpdates: Boolean = true,
 )
 
 @Singleton
@@ -50,6 +51,7 @@ class SettingsRepository @Inject constructor(
         val PIANO_LABELS = booleanPreferencesKey("piano_labels")
         val LIVE_SUGGESTIONS = booleanPreferencesKey("live_suggestions")
         val RESUME_REWIND_MS = intPreferencesKey("resume_rewind_ms")
+        val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -74,6 +76,7 @@ class SettingsRepository @Inject constructor(
             pianoLabels = prefs[Keys.PIANO_LABELS] ?: true,
             liveSuggestions = prefs[Keys.LIVE_SUGGESTIONS] ?: true,
             resumeRewindMs = prefs[Keys.RESUME_REWIND_MS] ?: 0,
+            autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
         )
     }
 
@@ -121,5 +124,9 @@ class SettingsRepository @Inject constructor(
 
     suspend fun setResumeRewindMs(ms: Int) {
         context.dataStore.edit { it[Keys.RESUME_REWIND_MS] = ms.coerceAtLeast(0) }
+    }
+
+    suspend fun setAutoCheckUpdates(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUTO_CHECK_UPDATES] = enabled }
     }
 }

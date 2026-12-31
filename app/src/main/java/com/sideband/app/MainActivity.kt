@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +54,8 @@ import com.sideband.app.data.settings.SettingsRepository
 import com.sideband.app.domain.util.YouTubeUrlParser
 import com.sideband.app.ui.components.MiniPlayerPill
 import com.sideband.app.ui.components.ProcessingBannerPill
+import com.sideband.app.ui.components.UpdateBannerPill
+import com.sideband.app.ui.components.UpdateBottomSheet
 import com.sideband.app.ui.library.LibraryScreen
 import com.sideband.app.ui.library.LibraryViewModel
 import com.sideband.app.ui.player.PlayerScreen
@@ -155,6 +158,20 @@ private fun SidebandRoot(
     val pianoVolume by playerVm.pianoVolume.collectAsStateWithLifecycle()
     val libraryState by libraryVm.state.collectAsStateWithLifecycle()
     val cacheBytes by settingsVm.cacheBytes.collectAsStateWithLifecycle()
+    val updateState by settingsVm.updateState.collectAsStateWithLifecycle()
+
+    var showUpdateSheet by remember { mutableStateOf(false) }
+    var canInstall by remember { mutableStateOf(settingsVm.canInstallPackages()) }
+
+    val unknownSourcesLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) {
+        canInstall = settingsVm.canInstallPackages()
+    }
+
+    LaunchedEffect(Unit) {
+        settingsVm.checkForUpdatesOnLaunch()
+    }
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -275,6 +292,16 @@ private fun SidebandRoot(
                 ProcessingBannerPill(jobs = processingJobs)
             }
 
+            UpdateBannerPill(
+                state = updateState,
+                onOpenSheet = {
+                    canInstall = settingsVm.canInstallPackages()
+                    showUpdateSheet = true
+                },
+                onDismiss = settingsVm::dismissUpdateBanner,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            )
+
             NavHost(
                 navController = navController,
                 startDestination = Routes.SEARCH,
@@ -382,10 +409,37 @@ private fun SidebandRoot(
                         onClearSearchHistory = settingsVm::clearSearchHistory,
                         onSetThemeMode = settingsVm::setThemeMode,
                         onSetDynamicColor = settingsVm::setDynamicColor,
+                        onSetAutoCheckUpdates = settingsVm::setAutoCheckUpdates,
+                        updateState = updateState,
+                        onCheckForUpdates = settingsVm::checkForUpdates,
+                        onOpenUpdateSheet = {
+                            canInstall = settingsVm.canInstallPackages()
+                            showUpdateSheet = true
+                        },
                         onClearCache = settingsVm::clearCache,
                     )
                 }
             }
         }
+    }
+
+    if (showUpdateSheet) {
+        UpdateBottomSheet(
+            state = updateState,
+            canInstallPackages = canInstall,
+            onDownload = settingsVm::downloadUpdate,
+            onCancelDownload = settingsVm::cancelUpdateDownload,
+            onRequestInstallPermission = {
+                runCatching { unknownSourcesLauncher.launch(settingsVm.unknownSourcesIntent()) }
+            },
+            onInstall = { apkFile ->
+                if (settingsVm.canInstallPackages()) {
+                    runCatching { context.startActivity(settingsVm.installIntent(apkFile)) }
+                } else {
+                    canInstall = false
+                }
+            },
+            onDismiss = { showUpdateSheet = false },
+        )
     }
 }

@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -61,8 +62,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.sideband.app.BuildConfig
 import com.sideband.app.R
 import com.sideband.app.data.settings.AppSettings
+import com.sideband.app.data.update.UpdateStatus
+import com.sideband.app.data.update.UpdateUiState
 import com.sideband.app.domain.model.ExportFormat
 import com.sideband.app.domain.model.ThemeMode
 import com.sideband.app.domain.util.TimeFormat
@@ -87,6 +91,10 @@ fun SettingsScreen(
     onClearSearchHistory: (onDone: () -> Unit) -> Unit,
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetDynamicColor: (Boolean) -> Unit,
+    onSetAutoCheckUpdates: (Boolean) -> Unit,
+    updateState: UpdateUiState,
+    onCheckForUpdates: () -> Unit,
+    onOpenUpdateSheet: () -> Unit,
     onClearCache: (onDone: () -> Unit) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -372,10 +380,77 @@ fun SettingsScreen(
                     HorizontalDivider()
                     Text(stringResource(R.string.settings_about_title), style = MaterialTheme.typography.titleSmall)
                     Text(
+                        "Version ${BuildConfig.VERSION_NAME}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
                         stringResource(R.string.settings_about_body),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Check for updates automatically", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "Notify when a newer version is released on GitHub",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = settings.autoCheckUpdates,
+                            onCheckedChange = onSetAutoCheckUpdates,
+                        )
+                    }
+                    when (val us = updateState.status) {
+                        is UpdateStatus.Checking -> {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                LoadingIndicator(modifier = Modifier.size(20.dp))
+                                Text("Checking for updates…", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        is UpdateStatus.Available -> {
+                            OutlinedButton(onClick = onOpenUpdateSheet) {
+                                Text("View update (${us.info.tagName})")
+                            }
+                        }
+                        is UpdateStatus.Downloading -> {
+                            OutlinedButton(onClick = onOpenUpdateSheet) {
+                                Text("Downloading update (${us.progressPercent}%)")
+                            }
+                        }
+                        is UpdateStatus.ReadyToInstall -> {
+                            OutlinedButton(onClick = onOpenUpdateSheet) {
+                                Text("Install update (${us.info.tagName})")
+                            }
+                        }
+                        else -> {
+                            OutlinedButton(onClick = onCheckForUpdates) {
+                                Text("Check for updates")
+                            }
+                            if (us is UpdateStatus.UpToDate) {
+                                Text(
+                                    us.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            } else if (us is UpdateStatus.Error) {
+                                Text(
+                                    us.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
