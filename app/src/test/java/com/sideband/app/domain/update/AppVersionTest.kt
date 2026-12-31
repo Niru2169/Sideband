@@ -37,8 +37,11 @@ class AppVersionTest {
         assertTrue(AppVersion.isNewer("v2.0.0", "1.9.9", 1))
         assertTrue(AppVersion.isNewer("1.0.0", "1.0.0-beta.1", 1))
         assertTrue(AppVersion.isNewer("1.0.0+2", "1.0.0", 1))
+        assertTrue(AppVersion.isNewer("v0.7.5", "0.7.5-alpha", 1))
+        assertTrue(AppVersion.isNewer("v0.8.0-alpha", "0.7.5-alpha", 1))
 
         assertFalse(AppVersion.isNewer("v1.0.0", "1.0.0", 1))
+        assertFalse(AppVersion.isNewer("v0.7.5-alpha", "0.7.5", 1))
         assertFalse(AppVersion.isNewer("v0.9.9", "1.0.0", 1))
         assertFalse(AppVersion.isNewer("v1.0.0-alpha.1", "1.0.0", 1))
         assertFalse(AppVersion.isNewer("not-a-version", "1.0.0", 1))

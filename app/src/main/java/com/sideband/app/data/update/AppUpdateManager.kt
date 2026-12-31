@@ -27,6 +27,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -90,96 +91,77 @@ class AppUpdateManager @Inject constructor(
             }
 
             try {
-                val url = "https://api.github.com/repos/${BuildConfig.GITHUB_REPO}/releases/latest"
-                val req = Request.Builder()
-                    .url(url)
-                    .header("Accept", "application/vnd.github+json")
-                    .header("User-Agent", "Sideband/${BuildConfig.VERSION_NAME}")
-                    .build()
-
-                okHttpClient.newCall(req).execute().use { resp ->
-                    when (resp.code) {
-                        404 -> {
-                            if (manual) {
-                                _state.value = UpdateUiState(
-                                    status = UpdateStatus.Error("No published releases found yet."),
-                                )
-                            }
-                            return@launch
-                        }
-                        403, 429 -> {
-                            if (manual) {
-                                _state.value = UpdateUiState(
-                                    status = UpdateStatus.Error(
-                                        "Update service is temporarily busy. Please try again in a few minutes.",
-                                    ),
-                                )
-                            }
-                            return@launch
-                        }
+                val json = fetchLatestReleaseJson()
+                if (json == null) {
+                    if (manual) {
+                        _state.value = UpdateUiState(
+                            status = UpdateStatus.Error("No published releases found yet."),
+                        )
                     }
+                    return@launch
+                }
 
-                    if (!resp.isSuccessful) {
-                        if (manual) {
-                            _state.value = UpdateUiState(
-                                status = UpdateStatus.Error("Couldn't check for updates right now. Please try again."),
-                            )
-                        }
-                        return@launch
+                val tagName = json.optString("tag_name").trim()
+                val releaseTitle = json.optString("name").trim().ifEmpty { tagName }
+                val releaseNotes = json.optString("body").trim()
+                val htmlUrl = json.optString("html_url").trim().ifEmpty { BuildConfig.GITHUB_RELEASES_URL }
+
+                if (tagName.isEmpty() || !AppVersion.isNewer(tagName, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)) {
+                    if (manual) {
+                        _state.value = UpdateUiState(
+                            status = UpdateStatus.UpToDate("Sideband is up to date (v${BuildConfig.VERSION_NAME})."),
+                        )
                     }
+                    return@launch
+                }
 
-                    val body = resp.body?.string().orEmpty()
-                    val json = JSONObject(body)
-                    val tagName = json.optString("tag_name").trim()
-                    val releaseTitle = json.optString("name").trim().ifEmpty { tagName }
-                    val releaseNotes = json.optString("body").trim()
-                    val htmlUrl = json.optString("html_url").trim().ifEmpty { BuildConfig.GITHUB_RELEASES_URL }
-
-                    if (tagName.isEmpty() || !AppVersion.isNewer(tagName, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)) {
-                        if (manual) {
-                            _state.value = UpdateUiState(
-                                status = UpdateStatus.UpToDate("Sideband is up to date (v${BuildConfig.VERSION_NAME})."),
-                            )
-                        }
-                        return@launch
-                    }
-
-                    val assetsJson = json.optJSONArray("assets")
-                    val assets = buildList {
-                        if (assetsJson != null) {
-                            for (i in 0 until assetsJson.length()) {
-                                val obj = assetsJson.optJSONObject(i) ?: continue
-                                val name = obj.optString("name")
-                                val dl = obj.optString("browser_download_url")
-                                val size = obj.optLong("size", 0L)
-                                if (name.isNotBlank() && dl.isNotBlank()) {
-                                    add(ReleaseAsset(name = name, downloadUrl = dl, sizeBytes = size))
-                                }
+                val assetsJson = json.optJSONArray("assets")
+                val assets = buildList {
+                    if (assetsJson != null) {
+                        for (i in 0 until assetsJson.length()) {
+                            val obj = assetsJson.optJSONObject(i) ?: continue
+                            val name = obj.optString("name")
+                            val dl = obj.optString("browser_download_url")
+                            val size = obj.optLong("size", 0L)
+                            if (name.isNotBlank() && dl.isNotBlank()) {
+                                add(ReleaseAsset(name = name, downloadUrl = dl, sizeBytes = size))
                             }
                         }
                     }
+                }
 
-                    val chosen = AppVersion.selectBestApkAsset(assets, Build.SUPPORTED_ABIS.toList())
-                    if (chosen == null) {
-                        if (manual) {
-                            _state.value = UpdateUiState(
-                                status = UpdateStatus.Error("A newer version is available, but no compatible APK is attached yet."),
-                            )
-                        }
-                        return@launch
+                val chosen = AppVersion.selectBestApkAsset(assets, Build.SUPPORTED_ABIS.toList())
+                if (chosen == null) {
+                    if (manual) {
+                        _state.value = UpdateUiState(
+                            status = UpdateStatus.Error("A newer version is available, but no compatible APK is attached yet."),
+                        )
                     }
+                    return@launch
+                }
 
-                    _state.value = UpdateUiState(
-                        status = UpdateStatus.Available(
-                            UpdateInfo(
-                                tagName = tagName,
-                                title = releaseTitle,
-                                releaseNotes = releaseNotes,
-                                htmlUrl = htmlUrl,
-                                asset = chosen,
-                            ),
+                _state.value = UpdateUiState(
+                    status = UpdateStatus.Available(
+                        UpdateInfo(
+                            tagName = tagName,
+                            title = releaseTitle,
+                            releaseNotes = releaseNotes,
+                            htmlUrl = htmlUrl,
+                            asset = chosen,
                         ),
-                        bannerDismissed = false,
+                    ),
+                    bannerDismissed = false,
+                )
+            } catch (he: HttpBusyException) {
+                if (manual) {
+                    _state.value = UpdateUiState(
+                        status = UpdateStatus.Error(he.message ?: "Update service is temporarily busy. Please try again in a few minutes."),
+                    )
+                }
+            } catch (he: HttpGenericException) {
+                if (manual) {
+                    _state.value = UpdateUiState(
+                        status = UpdateStatus.Error(he.message ?: "Couldn't check for updates right now. Please try again."),
                     )
                 }
             } catch (_: UnknownHostException) {
@@ -201,6 +183,62 @@ class AppUpdateManager @Inject constructor(
                     )
                 }
             }
+        }
+    }
+
+    private class HttpBusyException(message: String) : IOException(message)
+    private class HttpGenericException(message: String) : IOException(message)
+
+    /**
+     * Fetches the latest stable GitHub Release; if `/releases/latest` returns 404 (which
+     * GitHub does when only pre-releases exist), falls back to `/releases?per_page=5` and
+     * returns the first non-draft release.
+     */
+    private fun fetchLatestReleaseJson(): JSONObject? {
+        val latestUrl = "https://api.github.com/repos/${BuildConfig.GITHUB_REPO}/releases/latest"
+        val latestReq = Request.Builder()
+            .url(latestUrl)
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", "Sideband/${BuildConfig.VERSION_NAME}")
+            .build()
+
+        okHttpClient.newCall(latestReq).execute().use { resp ->
+            when {
+                resp.isSuccessful -> return JSONObject(resp.body?.string().orEmpty())
+                resp.code == 403 || resp.code == 429 -> {
+                    throw HttpBusyException("Update service is temporarily busy. Please try again in a few minutes.")
+                }
+                resp.code != 404 -> {
+                    throw HttpGenericException("Couldn't check for updates right now. Please try again.")
+                }
+            }
+        }
+
+        val listUrl = "https://api.github.com/repos/${BuildConfig.GITHUB_REPO}/releases?per_page=5"
+        val listReq = Request.Builder()
+            .url(listUrl)
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", "Sideband/${BuildConfig.VERSION_NAME}")
+            .build()
+
+        okHttpClient.newCall(listReq).execute().use { resp ->
+            when {
+                resp.code == 404 -> return null
+                resp.code == 403 || resp.code == 429 -> {
+                    throw HttpBusyException("Update service is temporarily busy. Please try again in a few minutes.")
+                }
+                !resp.isSuccessful -> {
+                    throw HttpGenericException("Couldn't check for updates right now. Please try again.")
+                }
+            }
+            val arr = JSONArray(resp.body?.string().orEmpty())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                if (!obj.optBoolean("draft", false)) {
+                    return obj
+                }
+            }
+            return null
         }
     }
 
