@@ -44,4 +44,19 @@ class ChannelMixTest {
         assertEquals(posL, posR, 1e-6f)
         assertTrue(posL in 0.8f..1.0f)
     }
+
+    @Test
+    fun linkedBlendScalesProportionallyWhenBothNonZero() {
+        val nextOther = ChannelMix.linkedBlend(changedNew = 0.4f, changedOld = 0.8f, otherOld = 0.4f)
+        assertEquals(0.2f, nextOther, 1e-6f)
+
+        val clamped = ChannelMix.linkedBlend(changedNew = 1.0f, changedOld = 0.25f, otherOld = 0.5f)
+        assertEquals(1.0f, clamped, 1e-6f)
+    }
+
+    @Test
+    fun linkedBlendMirrorsEquallyWhenEitherStartsAtZero() {
+        assertEquals(0.6f, ChannelMix.linkedBlend(changedNew = 0.6f, changedOld = 0.0f, otherOld = 0.3f), 1e-6f)
+        assertEquals(0.6f, ChannelMix.linkedBlend(changedNew = 0.6f, changedOld = 0.5f, otherOld = 0.0f), 1e-6f)
+    }
 }

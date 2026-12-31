@@ -25,4 +25,21 @@ class FileNamesTest {
         assertEquals(120, FileNames.sanitize(long).length)
         assertEquals("Sideband Track", FileNames.sanitize("///:::*"))
     }
+
+    @Test
+    fun formatsAsHeardFileNameAndOmitsNeutralParts() {
+        val neutral = FileNames.asHeardDescriptor(speed = 1.0f, semitones = 0, cents = 0, mixLabel = null)
+        assertEquals("", neutral)
+        assertEquals(
+            "My Track [As heard].wav",
+            FileNames.asHeardFileName("My Track", "wav", neutral),
+        )
+
+        val active = FileNames.asHeardDescriptor(speed = 0.75f, semitones = 2, cents = 0, mixLabel = "L-R")
+        assertEquals("L-R 0.75x +2st", active)
+        assertEquals(
+            "My Track [As heard L-R 0.75x +2st].mp3",
+            FileNames.asHeardFileName("My Track", "mp3", active),
+        )
+    }
 }

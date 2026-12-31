@@ -40,6 +40,7 @@ enum class ExportVersion(val label: String) {
     LR_MONO("L−R Mono"),
     ORIGINAL("Original"),
     BOTH("Both"),
+    AS_HEARD("As heard"),
 }
 
 enum class ThemeMode {

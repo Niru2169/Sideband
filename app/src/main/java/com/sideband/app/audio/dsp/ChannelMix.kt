@@ -55,6 +55,21 @@ object ChannelMix {
     }
 
     /**
+     * Computes the paired slider value when the Left and Right blend sliders are locked together.
+     *
+     * When both previous values are non-zero (`> 0.001f`), scales proportionally so the L/R
+     * balance ratio is preserved. Otherwise mirrors [changedNew] equally.
+     */
+    fun linkedBlend(changedNew: Float, changedOld: Float, otherOld: Float): Float {
+        val target = changedNew.coerceIn(0f, 1f)
+        return if (changedOld > 0.001f && otherOld > 0.001f) {
+            (otherOld * target / changedOld).coerceIn(0f, 1f)
+        } else {
+            target
+        }
+    }
+
+    /**
      * Processes one stereo frame `(l, r)` and returns the output `(outL, outR)`.
      *
      * Note: [MonitorVersion.PHASE_CANCELLED] overrides [ChannelMode] and writes
