@@ -73,6 +73,15 @@ class NewPipeAudioSourceRepository @Inject constructor(
         }
     }
 
+    override suspend fun suggestions(query: String): List<String> = withContext(Dispatchers.IO) {
+        val clean = query.trim()
+        if (clean.length < 2) return@withContext emptyList()
+        ensureInitialized()
+        runCatching {
+            ServiceList.YouTube.suggestionExtractor.suggestionList(clean)
+        }.getOrDefault(emptyList())
+    }
+
     override suspend fun getTrackInfo(url: String): TrackInfo = withContext(Dispatchers.IO) {
         val normalized = YouTubeUrlParser.normalize(url) ?: throw SourceError.InvalidUrl()
         val videoId = YouTubeUrlParser.extractVideoId(normalized) ?: throw SourceError.InvalidUrl()
@@ -80,10 +89,18 @@ class NewPipeAudioSourceRepository @Inject constructor(
         try {
             val info = StreamInfo.getInfo(ServiceList.YouTube, normalized)
             val durationMs = info.duration.coerceAtLeast(0L) * 1000L
-            val streams = info.audioStreams
+            val allStreams = info.audioStreams
                 .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.content.isNotBlank() }
                 .sortedBy { it.averageBitrate }
                 .map { stream -> stream.toOption(durationMs) }
+
+            // Drop redundant WebM/Opus options whenever an M4A option already matches or exceeds quality
+            val m4aBitrates = allStreams
+                .filter { !it.isWebm }
+                .map { it.bitrateKbps }
+            val streams = allStreams.filterNot { opt ->
+                opt.isWebm && m4aBitrates.any { m4aKbps -> m4aKbps >= opt.bitrateKbps - 16 }
+            }
 
             val thumb = info.thumbnails.maxByOrNull { it.width }?.url
             TrackInfo(
@@ -121,7 +138,13 @@ class NewPipeAudioSourceRepository @Inject constructor(
         }
         val sizeText = TimeFormat.bytes(estimatedBytes)
         val bitrateText = if (kbps > 0) "~$kbps kbps" else "Audio"
-        val label = "$bitrateText · $codecLabel · $sizeText"
+        val isWebm = ext.equals("webm", ignoreCase = true) ||
+            codecLabel.contains("WebM", ignoreCase = true)
+        val label = if (isWebm) {
+            "WebM (Opus) → WAV · $bitrateText · $sizeText"
+        } else {
+            "$bitrateText · $codecLabel · $sizeText"
+        }
         val optionId = "${itag}_${ext}_$kbps"
 
         return AudioStreamOption(
@@ -135,6 +158,10 @@ class NewPipeAudioSourceRepository @Inject constructor(
             displayLabel = label,
         )
     }
+
+    private val AudioStreamOption.isWebm: Boolean
+        get() = extension.equals("webm", ignoreCase = true) ||
+            codecLabel.contains("WebM", ignoreCase = true)
 
     private fun mapError(e: Exception): SourceError {
         if (e is SourceError) return e

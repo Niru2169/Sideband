@@ -24,17 +24,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.NorthWest
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedCard
@@ -45,11 +47,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -65,15 +73,16 @@ import com.sideband.app.domain.model.TrackInfo
 import com.sideband.app.domain.util.TimeFormat
 import com.sideband.app.domain.util.YouTubeUrlParser
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchScreen(
     state: SearchUiState,
     recentSearches: List<SearchHistoryEntity>,
     onQueryChange: (String) -> Unit,
     onSubmitQuery: (String) -> Unit,
+    onClearSuggestions: () -> Unit,
     onPasteLink: (String) -> Unit,
     onInvalidPaste: () -> Unit,
+    onOpenLocalAudio: () -> Unit,
     onPreviewResult: (SearchResult) -> Unit,
     onDownloadResult: (SearchResult) -> Unit,
     onDeleteHistory: (String) -> Unit,
@@ -86,6 +95,8 @@ fun SearchScreen(
 ) {
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    var fieldFocused by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -102,7 +113,12 @@ fun SearchScreen(
         OutlinedTextField(
             value = state.query,
             onValueChange = onQueryChange,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .onFocusChanged { fs ->
+                    fieldFocused = fs.isFocused
+                    if (!fs.isFocused) onClearSuggestions()
+                },
             placeholder = { Text(stringResource(R.string.search_hint)) },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
             trailingIcon = {
@@ -118,10 +134,66 @@ fun SearchScreen(
             keyboardActions = KeyboardActions(
                 onSearch = {
                     keyboard?.hide()
+                    focusManager.clearFocus()
                     onSubmitQuery(state.query)
                 },
             ),
         )
+
+        // Live debounced YouTube autocomplete suggestions
+        if (fieldFocused && state.suggestions.isNotEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                tonalElevation = 4.dp,
+                shadowElevation = 4.dp,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    state.suggestions.take(8).forEachIndexed { idx, suggestion ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    keyboard?.hide()
+                                    focusManager.clearFocus()
+                                    onSubmitQuery(suggestion)
+                                }
+                                .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = suggestion,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(
+                                onClick = { onQueryChange(suggestion) },
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Icon(
+                                    Icons.Rounded.NorthWest,
+                                    contentDescription = "Fill query",
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                        if (idx < state.suggestions.size - 1 && idx < 7) {
+                            HorizontalDivider(modifier = Modifier.padding(horizontal = 14.dp))
+                        }
+                    }
+                }
+            }
+        }
 
         Spacer(Modifier.height(8.dp))
         Row(
@@ -147,11 +219,19 @@ fun SearchScreen(
                     )
                 },
             )
+            AssistChip(
+                onClick = onOpenLocalAudio,
+                label = { Text("Open audio file") },
+                leadingIcon = {
+                    Icon(
+                        Icons.Rounded.FileOpen,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+            )
             if (state.isFetchingTrackInfo) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                )
+                LoadingIndicator(modifier = Modifier.size(22.dp))
             }
         }
 
@@ -160,13 +240,12 @@ fun SearchScreen(
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
 
-        // Error or status banner
         val errorText = state.error?.toUserMessage() ?: state.customMessage
         if (errorText != null) {
             Spacer(Modifier.height(8.dp))
             Surface(
                 color = MaterialTheme.colorScheme.errorContainer,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
@@ -225,6 +304,7 @@ fun SearchScreen(
                                 .clip(RoundedCornerShape(12.dp))
                                 .clickable {
                                     keyboard?.hide()
+                                    focusManager.clearFocus()
                                     onSubmitQuery(entry.query)
                                 }
                                 .padding(horizontal = 8.dp, vertical = 10.dp),
@@ -301,7 +381,6 @@ fun SearchScreen(
         }
     }
 
-    // Quality picker bottom sheet
     val sheetTrack = state.qualitySheetTrack
     if (sheetTrack != null) {
         QualityPickerSheet(
@@ -324,7 +403,7 @@ private fun SearchResultCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onPreview),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
     ) {
         Row(
             modifier = Modifier.padding(10.dp),
@@ -336,7 +415,7 @@ private fun SearchResultCard(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .size(width = 88.dp, height = 56.dp)
-                    .clip(RoundedCornerShape(10.dp)),
+                    .clip(RoundedCornerShape(12.dp)),
             )
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -365,7 +444,6 @@ private fun SearchResultCard(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QualityPickerSheet(
     track: TrackInfo,

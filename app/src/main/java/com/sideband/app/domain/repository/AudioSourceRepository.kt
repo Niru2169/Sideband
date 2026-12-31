@@ -13,5 +13,6 @@ import com.sideband.app.domain.model.TrackInfo
  */
 interface AudioSourceRepository {
     suspend fun search(query: String): List<SearchResult>
+    suspend fun suggestions(query: String): List<String>
     suspend fun getTrackInfo(url: String): TrackInfo
 }
