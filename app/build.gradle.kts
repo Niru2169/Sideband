@@ -15,8 +15,8 @@ android {
         applicationId = "com.sideband.app"
         minSdk = 31
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.7.5-alpha"
+        versionCode = 2
+        versionName = "0.7.6-alpha"
 
         val githubRepo = (project.findProperty("sideband.githubRepo") as String?) ?: "Niru2169/Sideband"
         buildConfigField("String", "GITHUB_REPO", "\"$githubRepo\"")

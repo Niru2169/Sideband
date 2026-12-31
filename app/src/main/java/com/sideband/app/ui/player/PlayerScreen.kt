@@ -20,6 +20,9 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -86,13 +89,19 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -115,6 +124,7 @@ import com.sideband.app.domain.util.TimeFormat
 import com.sideband.app.ui.components.HintTooltip
 import com.sideband.app.ui.components.SquigglyProgressBar
 import com.sideband.app.ui.components.TrackThumbnail
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private val SPEED_PRESETS = listOf(0.25f, 0.5f, 0.6f, 0.75f, 0.85f, 1.0f, 1.25f, 1.5f)
@@ -765,6 +775,16 @@ private fun PlayerPillDock(
     onExportOrDownload: () -> Unit,
 ) {
     val pagerState = rememberPagerState(pageCount = { 4 })
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val dockTabs = remember {
+        listOf(
+            "Transport" to "Transport & Loop",
+            "Speed" to "Speed & Pitch",
+            "Mix" to "Channel Mix",
+            "Tools" to "Markers, Piano & Export",
+        )
+    }
 
     Surface(
         shape = RoundedCornerShape(34.dp),
@@ -777,18 +797,48 @@ private fun PlayerPillDock(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            val pageTitle = when (pagerState.currentPage) {
-                0 -> stringResource(R.string.player_dock_transport)
-                1 -> stringResource(R.string.player_dock_speed)
-                2 -> stringResource(R.string.player_dock_mix)
-                else -> stringResource(R.string.player_dock_tools)
+            // Direct-jump pill tabs showing each carousel card title
+            Row(
+                modifier = Modifier
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                dockTabs.forEachIndexed { idx, (label, hint) ->
+                    val selected = pagerState.currentPage == idx
+                    val pillBg by animateColorAsState(
+                        targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                        animationSpec = tween(durationMillis = 200),
+                        label = "dockTabBg",
+                    )
+                    val pillFg by animateColorAsState(
+                        targetValue = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                        animationSpec = tween(durationMillis = 200),
+                        label = "dockTabFg",
+                    )
+                    HintTooltip(hint = hint) {
+                        Surface(
+                            shape = CircleShape,
+                            color = pillBg,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable {
+                                    scope.launch { pagerState.animateScrollToPage(idx) }
+                                },
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = pillFg,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                }
             }
-            Text(
-                text = pageTitle,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
 
             HorizontalPager(
                 state = pagerState,
@@ -1037,26 +1087,84 @@ private fun PlayerPillDock(
             }
 
             Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                repeat(4) { i ->
-                    val active = pagerState.currentPage == i
-                    val dotWidth by animateDpAsState(
-                        targetValue = if (active) 18.dp else 6.dp,
-                        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-                        label = "dockDotWidth",
-                    )
-                    val dotColor by animateColorAsState(
-                        targetValue = if (active) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
-                        animationSpec = tween(durationMillis = 220),
-                        label = "dockDotColor",
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(width = dotWidth, height = 6.dp)
-                            .clip(CircleShape)
-                            .background(dotColor),
-                    )
+            var isScrubbingDots by remember { mutableStateOf(false) }
+            var lastScrubbedPage by remember { mutableIntStateOf(pagerState.currentPage) }
+            val scrubberScale by animateFloatAsState(
+                targetValue = if (isScrubbingDots) 1.12f else 1f,
+                animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                label = "dotScrubberScale",
+            )
+            val scrubberBg by animateColorAsState(
+                targetValue = if (isScrubbingDots) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent,
+                animationSpec = tween(durationMillis = 180),
+                label = "dotScrubberBg",
+            )
+
+            Surface(
+                shape = CircleShape,
+                color = scrubberBg,
+                modifier = Modifier
+                    .graphicsLayer {
+                        scaleX = scrubberScale
+                        scaleY = scrubberScale
+                    }
+                    .pointerInput(pagerState) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = { offset ->
+                                isScrubbingDots = true
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                val w = size.width.coerceAtLeast(1)
+                                val target = ((offset.x / w) * 4).toInt().coerceIn(0, 3)
+                                lastScrubbedPage = target
+                                scope.launch { pagerState.animateScrollToPage(target) }
+                            },
+                            onDrag = { change, _ ->
+                                change.consume()
+                                val w = size.width.coerceAtLeast(1)
+                                val target = ((change.position.x / w) * 4).toInt().coerceIn(0, 3)
+                                if (target != lastScrubbedPage) {
+                                    lastScrubbedPage = target
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    scope.launch { pagerState.animateScrollToPage(target) }
+                                }
+                            },
+                            onDragEnd = { isScrubbingDots = false },
+                            onDragCancel = { isScrubbingDots = false },
+                        )
+                    }
+                    .pointerInput(pagerState) {
+                        detectTapGestures { offset ->
+                            val w = size.width.coerceAtLeast(1)
+                            val target = ((offset.x / w) * 4).toInt().coerceIn(0, 3)
+                            scope.launch { pagerState.animateScrollToPage(target) }
+                        }
+                    },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    repeat(4) { i ->
+                        val active = pagerState.currentPage == i
+                        val dotWidth by animateDpAsState(
+                            targetValue = if (active) 18.dp else 6.dp,
+                            animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                            label = "dockDotWidth",
+                        )
+                        val dotColor by animateColorAsState(
+                            targetValue = if (active) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
+                            animationSpec = tween(durationMillis = 220),
+                            label = "dockDotColor",
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(width = dotWidth, height = 6.dp)
+                                .clip(CircleShape)
+                                .background(dotColor),
+                        )
+                    }
                 }
             }
         }
