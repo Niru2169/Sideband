@@ -22,9 +22,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Repeat
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
@@ -43,17 +43,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
 import com.sideband.app.R
 import com.sideband.app.data.db.ExportEntity
 import com.sideband.app.data.db.TrackEntity
 import com.sideband.app.domain.util.TimeFormat
+import com.sideband.app.ui.components.TrackThumbnail
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -63,7 +61,7 @@ fun LibraryScreen(
     onOpenTrack: (TrackEntity) -> Unit,
     onDeleteTrack: (TrackEntity) -> Unit,
     onDeleteExport: (ExportEntity) -> Unit,
-    onOpenSettings: () -> Unit,
+    onImportAudio: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -81,8 +79,8 @@ fun LibraryScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(stringResource(R.string.library_title), style = MaterialTheme.typography.headlineSmall)
-            IconButton(onClick = onOpenSettings) {
-                Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.nav_settings))
+            IconButton(onClick = onImportAudio) {
+                Icon(Icons.Rounded.FileOpen, contentDescription = "Import audio file")
             }
         }
 
@@ -142,20 +140,17 @@ fun LibraryScreen(
             ) {
                 items(state.items, key = { it.track.videoId }) { item ->
                     OutlinedCard(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(18.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onOpenTrack(item.track) },
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                AsyncImage(
-                                    model = item.track.thumbnailUrl,
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(56.dp)
-                                        .clip(RoundedCornerShape(12.dp)),
+                                TrackThumbnail(
+                                    thumbnailUrl = item.track.thumbnailUrl,
+                                    size = 56.dp,
+                                    cornerRadius = 12.dp,
                                 )
                                 Spacer(Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
@@ -206,7 +201,7 @@ fun LibraryScreen(
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     item.exports.forEach { exp ->
                                         Surface(
-                                            shape = RoundedCornerShape(10.dp),
+                                            shape = RoundedCornerShape(12.dp),
                                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                                             modifier = Modifier.fillMaxWidth(),
                                         ) {
@@ -214,7 +209,11 @@ fun LibraryScreen(
                                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
-                                                val vBadge = if (exp.version == "LR_MONO") "L−R" else "Orig"
+                                                val vBadge = when (exp.version) {
+                                                    "LR_MONO" -> "L−R"
+                                                    "AS_HEARD" -> "As heard"
+                                                    else -> "Orig"
+                                                }
                                                 SuggestionChip(
                                                     onClick = {},
                                                     label = { Text("$vBadge · ${exp.format}", style = MaterialTheme.typography.labelSmall) },
@@ -239,7 +238,7 @@ fun LibraryScreen(
                                                             type = when (exp.format) {
                                                                 "MP3" -> "audio/mpeg"
                                                                 "M4A" -> "audio/mp4"
-                                                                else -> "audio/wav"
+                                                                else -> "audio/x-wav"
                                                             }
                                                             putExtra(Intent.EXTRA_STREAM, Uri.parse(exp.uri))
                                                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

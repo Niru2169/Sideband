@@ -1,24 +1,29 @@
 # Sideband
 
-Native Android app (Kotlin + Jetpack Compose + Material 3) for musicians analyzing songs and transcribing background melodies by ear. **100% on-device** — no external apps, Termux, API keys, accounts, or servers required.
+Native Android app (Kotlin + Jetpack Compose + **Material 3 Expressive**) for musicians analyzing songs and transcribing background melodies by ear. **100% on-device** — no external apps, Termux, API keys, accounts, or servers required.
 
 > This build implements **Section 1 (Base MVP)** of [`android_app_build_prompt.md`](android_app_build_prompt.md). Sections 2 and 3 (future features / research tracks) are intentionally not implemented.
 
 ## Features (Section 1 MVP)
 
-- **YouTube Search & URL / Share Sheet Input** via [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor) (`v0.27.1`, pure JVM, behind `AudioSourceRepository` so it can be swapped for `yt-dlp-android` / `youtubedl-android` if YouTube blocks direct requests).
-- **Preview-First Playback:** Tap a result or pasted/shared link (`youtube.com`, `youtu.be`, `music.youtube.com`, `m.youtube.com`) to stream without committing storage.
-- **Explicit Quality-Selected Download & Decode:** Choose bitrate/codec, download via ranged OkHttp chunks in a foreground-capable WorkManager task, and decode locally to uncompressed 16-bit PCM WAV preserving original sample rate and channel count using bundled `ffmpeg-kit-audio` (`8.1.9`, LGPL, 16 KB page-size ready).
+- **Material 3 Expressive UI:** Built with `MaterialExpressiveTheme`, `MotionScheme.expressive()`, emphasized typography, `ShortNavigationBar` (4 top-level tabs: **Search**, **Player**, **Library**, **Settings**), `MaterialShapes.Cookie9Sided` play button, connected `ToggleButton` A/B switcher, `LoadingIndicator`, and dynamic color (with indigo/teal fallback).
+- **Persistent Floating Mini-Player Pill & Background Processing Indicator:** Shows directly above the bottom navigation bar whenever a track is loaded outside the Player tab (thumbnail or placeholder, title/artist, play/pause, compact progress bar, tap-to-open Player), plus a calm pill banner whenever downloading, importing, decoding, waveform generation, or audio export is running.
+- **Condensed Expandable Settings Tab:** 4th top-level tab with collapsed-by-default expandable sections grouped by destination (**Search**, **Player**, **Library & Export**, **General**).
+- **YouTube Search, Live Suggestions & URL / Share Sheet Input:** Debounced live YouTube autocomplete suggestions (toggleable in Settings) and native search/link handling (`ACTION_SEND`, `ACTION_VIEW` for `youtube.com`, `www.youtube.com`, `m.youtube.com`, `music.youtube.com`, `youtu.be`) via [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor) (`v0.27.1`, pure JVM, behind `AudioSourceRepository`).
+- **Local Audio Import (SAF, No Broad Storage Permissions):** Load MP3, WAV, M4A, Opus, FLAC, or any device audio file directly from the Search tab (`Open audio file`) or Library header; plays immediately from the content URI while decoding to working 16-bit PCM WAV and building waveform peaks.
+- **Preview-First Download, WebM Handling & Instant Swap:**
+  - Redundant WebM/Opus options are omitted when an equivalent or higher-bitrate M4A stream exists; any higher-quality WebM option is clearly labeled `WebM (Opus) → WAV`.
+  - Downloads use ranged OkHttp chunks (with automatic query-range and plain-GET fallbacks on 403/416) and decode to uncompressed 16-bit PCM WAV via bundled `ffmpeg-kit-audio` (`8.1.9`, LGPL, 16 KB page-size ready).
+  - Track title, artist, and thumbnail update immediately when download/import starts and audio begins streaming right away; once decoded, playback swaps seamlessly to the local WAV at the same position while preserving mix, speed, and pitch.
 - **Pure Mathematical `L - R` Phase Cancellation (Zero AI):** Sample-accurate mono $0.5 \cdot (L - R)$ subtraction written as in-phase dual-mono during playback and true single-channel mono on export, with near-mono detection (`-60 dBFS` threshold).
-- **Instant Live A/B Toggle:** Single-stream Media3 `ChannelMixAudioProcessor` switches between `Original` and `Phase-Cancelled` at the exact sample position with zero dropout or drift.
 - **Musician-Grade Player & Floating 4-Page Pill Dock:**
   - Zoomable/pannable waveform (`1×–64×` pinch-to-zoom + `+/-` buttons) with draggable A–B loop handles and tappable marker pins.
-  - *Transport & Loop:* Play/Pause, `±1s` / `±100ms` nudges (long-press uses configurable `±50ms` / `±250ms` step), A–B section looping with repeat counter, target repeats (`∞` or `N`), and auto-rewind gap (`0s–3s`), persisted per track in Room.
+  - *Transport & Loop:* Play/Pause, `±1s` / `±100ms` nudges (configurable long-press step), A–B section looping with repeat counter, target repeats (`∞` or `N`), auto-rewind gap (`0s–3s`), and optional **rewind on resume** (`Off`, `0.5s`, `1s`, `2s`) with a quick dock chip.
   - *Speed & Pitch:* Pitch-preserved time-stretching (`0.25×–1.5×`) and independent transpose (`-12` to `+12` semitones, `±50` cents) via vendored **SoundTouch** (`2.4.1`, LGPL-2.1) C++/JNI processor (bypassed at `1.0×` / `0 st` with zero overhead; falls back gracefully to Media3 Sonic if native lib fails to load).
-  - *Channel Mix:* Stereo, Left Only, Right Only, Mono Sum, plus a Custom `L` / `R` / `L−R` percentage blend sheet with soft-clipping protection above 100%.
-  - *Tools:* Timestamped Markers & Notes (persisted in Room), collapsible 1-octave multi-touch Reference Piano (`C1–C7`, `A4` adjustable `432–445 Hz`, zero audio-focus stealing), and Export/Download shortcut.
-- **Uncluttered Export & Offline Library:** Export pure unmodified Original, L−R Mono, or Both as WAV, MP3 (`192`/`320 kbps`), or M4A (`192`/`256 kbps`) to a user-chosen Storage Access Framework folder (never `MediaStore` or public `Music/`). Writes a `.nomedia` file inside the folder so music players ignore exported tracks.
-- **Adaptive Launcher Icon:** Built from `icons/SidebandIconFull.png` via [`tools/make_icons.py`](tools/make_icons.py) with `<adaptive-icon>` background, foreground, and Android 13+ monochrome layers so the icon adapts to circle, squircle, rounded square, teardrop, and themed launcher shapes.
+  - *Channel Mix:* Stereo, Left Only, Right Only, Mono Sum, plus a Custom `L` / `R` / `L−R` percentage blend sheet with a **Left/Right lock toggle** (proportional scaling) and soft-clipping protection above 100%.
+  - *Tools:* Timestamped Markers & Notes (Room), collapsible 1-octave multi-touch Reference Piano (`C1–C7`, `A4` adjustable `432–445 Hz`, zero audio-focus stealing), and Export/Download shortcut.
+- **Uncluttered SAF Export (Pure & "As heard") & Offline Library:** Export pure unmodified **L−R Mono**, **Original**, **Both**, or **As heard** (baking current channel mix, speed, and transpose settings via `OfflineRenderer`) as WAV, MP3 (`192`/`320 kbps`), or M4A (`192`/`256 kbps`) to a user-chosen SAF folder with `.nomedia`. Exports run on an app-level scope so closing the bottom sheet never cancels them.
+- **Adaptive Launcher Icon:** Built from `icons/SidebandIconFull.png` via [`tools/make_icons.py`](tools/make_icons.py) with `<adaptive-icon>` background, foreground, and Android 13+ monochrome layers.
 
 ## Requirements & Tools Layout
 
@@ -34,7 +39,6 @@ No external apps, API keys, or cloud services are required to build or run Sideb
 ## Build Instructions
 
 ```powershell
-# Ensure environment points to your SDK & Gradle home (already set via setx on this machine)
 $env:GRADLE_USER_HOME = 'D:\DevTools\gradle-home'
 $env:ANDROID_HOME     = 'D:\DevTools\Android\Sdk'
 $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
@@ -79,4 +83,4 @@ Raw GIMP source files (`icons/*.xcf`) are ignored via `.gitignore`; the source P
 
 - YouTube may periodically change player signatures or enforce 403/SABR throttling that blocks direct extraction. `AudioSourceRepository` is designed for swapping in a fallback extractor (`yt-dlp-android` / `youtubedl-android`) if needed.
 - A–B looping uses Media3 position-scheduled `PlayerMessage` callbacks; loop wraparound is tight and clean on local WAV playback, though extreme slowdown or streaming buffering can add slight seek latency.
-- `minSdk = 31` (Android 12+) is required for native Material You dynamic color.
+- `minSdk = 31` (Android 12+) is required for native dynamic color.

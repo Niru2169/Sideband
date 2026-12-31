@@ -3,6 +3,7 @@ package com.sideband.app
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -10,21 +11,31 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ShortNavigationBar
+import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -40,6 +51,8 @@ import androidx.navigation.compose.rememberNavController
 import com.sideband.app.audio.player.PlaybackService
 import com.sideband.app.data.settings.SettingsRepository
 import com.sideband.app.domain.util.YouTubeUrlParser
+import com.sideband.app.ui.components.MiniPlayerPill
+import com.sideband.app.ui.components.ProcessingBannerPill
 import com.sideband.app.ui.library.LibraryScreen
 import com.sideband.app.ui.library.LibraryViewModel
 import com.sideband.app.ui.player.PlayerScreen
@@ -73,7 +86,6 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         captureSharedIntent(intent)
 
-        // Start playback service so MediaSession handles headset controls & background playback
         runCatching {
             startService(Intent(this, PlaybackService::class.java))
         }
@@ -137,6 +149,7 @@ private fun SidebandRoot(
     val markers by playerVm.markers.collectAsStateWithLifecycle()
     val settings by settingsVm.settings.collectAsStateWithLifecycle()
     val exportState by playerVm.exportState.collectAsStateWithLifecycle()
+    val processingJobs by playerVm.processingJobs.collectAsStateWithLifecycle()
     val pianoOpen by playerVm.pianoOpen.collectAsStateWithLifecycle()
     val pianoOctave by playerVm.pianoOctave.collectAsStateWithLifecycle()
     val pianoVolume by playerVm.pianoVolume.collectAsStateWithLifecycle()
@@ -145,7 +158,7 @@ private fun SidebandRoot(
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
-    ) { /* download works either way, notification just stays hidden if denied */ }
+    ) { /* download works either way; notification simply stays hidden if denied */ }
 
     fun ensureNotificationPermission() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -159,6 +172,21 @@ private fun SidebandRoot(
         }
     }
 
+    val openAudioLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            ensureNotificationPermission()
+            searchVm.importLocalAudio(context, uri)
+        }
+    }
+
     fun navigateTab(route: String) {
         navController.navigate(route) {
             popUpTo(navController.graph.findStartDestination().id) {
@@ -169,7 +197,6 @@ private fun SidebandRoot(
         }
     }
 
-    // Handle shared/deep-linked YouTube URLs
     LaunchedEffect(sharedUrl) {
         if (sharedUrl != null) {
             onConsumeSharedUrl()
@@ -178,7 +205,6 @@ private fun SidebandRoot(
         }
     }
 
-    // Auto-switch to Player when preview loads or download starts
     LaunchedEffect(searchState.pendingOpenPlayer) {
         if (searchState.pendingOpenPlayer) {
             searchVm.consumeOpenPlayerEvent()
@@ -190,133 +216,175 @@ private fun SidebandRoot(
 
     Scaffold(
         bottomBar = {
-            if (currentRoute != Routes.SETTINGS) {
-                NavigationBar {
-                    NavigationBarItem(
+            Column(modifier = Modifier.fillMaxWidth()) {
+                AnimatedVisibility(
+                    visible = playerState.track != null && currentRoute != Routes.PLAYER,
+                    enter = expandVertically(animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(),
+                    exit = shrinkVertically(animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeOut(),
+                ) {
+                    val activeTrack = playerState.track
+                    if (activeTrack != null) {
+                        MiniPlayerPill(
+                            track = activeTrack,
+                            isPlaying = playerState.isPlaying,
+                            positionMs = playerState.positionMs,
+                            durationMs = playerState.durationMs,
+                            isProcessing = processingJobs.isNotEmpty(),
+                            onTogglePlayPause = playerVm::togglePlayPause,
+                            onOpenPlayer = { navigateTab(Routes.PLAYER) },
+                        )
+                    }
+                }
+
+                ShortNavigationBar {
+                    ShortNavigationBarItem(
                         selected = currentRoute == Routes.SEARCH,
                         onClick = { navigateTab(Routes.SEARCH) },
                         icon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                         label = { Text(stringResource(R.string.nav_search)) },
                     )
-                    NavigationBarItem(
+                    ShortNavigationBarItem(
                         selected = currentRoute == Routes.PLAYER,
                         onClick = { navigateTab(Routes.PLAYER) },
                         icon = { Icon(Icons.Rounded.GraphicEq, contentDescription = null) },
                         label = { Text(stringResource(R.string.nav_player)) },
                     )
-                    NavigationBarItem(
+                    ShortNavigationBarItem(
                         selected = currentRoute == Routes.LIBRARY,
                         onClick = { navigateTab(Routes.LIBRARY) },
                         icon = { Icon(Icons.Rounded.LibraryMusic, contentDescription = null) },
                         label = { Text(stringResource(R.string.nav_library)) },
                     )
+                    ShortNavigationBarItem(
+                        selected = currentRoute == Routes.SETTINGS,
+                        onClick = { navigateTab(Routes.SETTINGS) },
+                        icon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
+                        label = { Text(stringResource(R.string.nav_settings)) },
+                    )
                 }
             }
         },
     ) { padding ->
-        NavHost(
-            navController = navController,
-            startDestination = Routes.SEARCH,
-            modifier = Modifier.padding(padding),
-        ) {
-            composable(Routes.SEARCH) {
-                SearchScreen(
-                    state = searchState,
-                    recentSearches = recentSearches,
-                    onQueryChange = searchVm::onQueryChange,
-                    onSubmitQuery = searchVm::submitQuery,
-                    onPasteLink = { url -> searchVm.handleUrl(url, previewImmediately = true) },
-                    onInvalidPaste = { searchVm.showMessage(invalidClipboardMsg) },
-                    onPreviewResult = searchVm::previewResult,
-                    onDownloadResult = { result -> searchVm.openQualityPicker(result.url) },
-                    onDeleteHistory = searchVm::deleteHistoryItem,
-                    onClearHistory = searchVm::clearHistory,
-                    onSelectStream = searchVm::selectStream,
-                    onConfirmDownload = { info, stream ->
-                        ensureNotificationPermission()
-                        searchVm.startDownload(info, stream)
-                    },
-                    onDismissQualitySheet = searchVm::dismissQualitySheet,
-                    onClearError = searchVm::clearError,
-                )
+        Column(modifier = Modifier.padding(padding)) {
+            AnimatedVisibility(
+                visible = processingJobs.isNotEmpty(),
+                enter = expandVertically(animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(),
+                exit = shrinkVertically(animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeOut(),
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            ) {
+                ProcessingBannerPill(jobs = processingJobs)
             }
 
-            composable(Routes.PLAYER) {
-                PlayerScreen(
-                    state = playerState,
-                    peaks = peaks,
-                    markers = markers,
-                    settings = settings,
-                    exportState = exportState,
-                    pianoOpen = pianoOpen,
-                    pianoOctave = pianoOctave,
-                    pianoVolume = pianoVolume,
-                    pianoSynth = playerVm.pianoSynth,
-                    onTogglePlayPause = playerVm::togglePlayPause,
-                    onSeek = playerVm::seekTo,
-                    onNudge = playerVm::nudgeBy,
-                    onSelectVersion = playerVm::setMonitorVersion,
-                    onSelectChannelMode = playerVm::setChannelMode,
-                    onSetCustomBlend = playerVm::setCustomBlend,
-                    onSetSpeed = playerVm::setSpeed,
-                    onSetTranspose = playerVm::setTranspose,
-                    onResetSpeedAndPitch = playerVm::resetSpeedAndPitch,
-                    onSetLoopA = playerVm::setLoopA,
-                    onSetLoopB = playerVm::setLoopB,
-                    onToggleLoop = playerVm::toggleLoopEnabled,
-                    onClearLoop = playerVm::clearLoop,
-                    onSetLoopGap = playerVm::setLoopGap,
-                    onSetLoopTarget = playerVm::setLoopTargetRepeats,
-                    onAddMarker = playerVm::addMarker,
-                    onUpdateMarker = playerVm::updateMarker,
-                    onDeleteMarker = playerVm::deleteMarker,
-                    onTogglePiano = playerVm::togglePiano,
-                    onPianoOctaveChange = playerVm::setPianoOctave,
-                    onPianoVolumeChange = playerVm::setPianoVolume,
-                    onTogglePianoLabels = playerVm::togglePianoLabels,
-                    onDownloadPreview = {
-                        searchVm.openQualityPickerForCurrentPreview()
-                        navigateTab(Routes.SEARCH)
-                    },
-                    onCancelDownload = searchVm::cancelActiveDownload,
-                    onOpenSettings = { navController.navigate(Routes.SETTINGS) },
-                    onFolderPicked = playerVm::setExportFolderUri,
-                    onExport = playerVm::exportTrack,
-                    onClearExportMessage = playerVm::clearExportMessage,
-                    onClearError = playerVm.playerEngine::clearError,
-                )
-            }
+            NavHost(
+                navController = navController,
+                startDestination = Routes.SEARCH,
+                modifier = Modifier.weight(1f),
+            ) {
+                composable(Routes.SEARCH) {
+                    SearchScreen(
+                        state = searchState,
+                        recentSearches = recentSearches,
+                        onQueryChange = searchVm::onQueryChange,
+                        onSubmitQuery = searchVm::submitQuery,
+                        onClearSuggestions = searchVm::clearSuggestions,
+                        onPasteLink = { url -> searchVm.handleUrl(url, previewImmediately = true) },
+                        onInvalidPaste = { searchVm.showMessage(invalidClipboardMsg) },
+                        onOpenLocalAudio = { openAudioLauncher.launch(arrayOf("audio/*")) },
+                        onPreviewResult = searchVm::previewResult,
+                        onDownloadResult = { result -> searchVm.openQualityPicker(result.url) },
+                        onDeleteHistory = searchVm::deleteHistoryItem,
+                        onClearHistory = searchVm::clearHistory,
+                        onSelectStream = searchVm::selectStream,
+                        onConfirmDownload = { info, stream ->
+                            ensureNotificationPermission()
+                            searchVm.startDownload(info, stream)
+                        },
+                        onDismissQualitySheet = searchVm::dismissQualitySheet,
+                        onClearError = searchVm::clearError,
+                    )
+                }
 
-            composable(Routes.LIBRARY) {
-                LibraryScreen(
-                    state = libraryState,
-                    onFilterChange = libraryVm::setFilter,
-                    onOpenTrack = { track ->
-                        libraryVm.openTrack(track)
-                        navigateTab(Routes.PLAYER)
-                    },
-                    onDeleteTrack = libraryVm::deleteTrack,
-                    onDeleteExport = libraryVm::deleteExport,
-                    onOpenSettings = { navController.navigate(Routes.SETTINGS) },
-                )
-            }
+                composable(Routes.PLAYER) {
+                    PlayerScreen(
+                        state = playerState,
+                        peaks = peaks,
+                        markers = markers,
+                        settings = settings,
+                        exportState = exportState,
+                        pianoOpen = pianoOpen,
+                        pianoOctave = pianoOctave,
+                        pianoVolume = pianoVolume,
+                        pianoSynth = playerVm.pianoSynth,
+                        onTogglePlayPause = playerVm::togglePlayPause,
+                        onSeek = playerVm::seekTo,
+                        onNudge = playerVm::nudgeBy,
+                        onCycleResumeRewind = playerVm::cycleResumeRewind,
+                        onSelectVersion = playerVm::setMonitorVersion,
+                        onSelectChannelMode = playerVm::setChannelMode,
+                        onSetCustomBlend = playerVm::setCustomBlend,
+                        onSetSpeed = playerVm::setSpeed,
+                        onSetTranspose = playerVm::setTranspose,
+                        onResetSpeedAndPitch = playerVm::resetSpeedAndPitch,
+                        onSetLoopA = playerVm::setLoopA,
+                        onSetLoopB = playerVm::setLoopB,
+                        onToggleLoop = playerVm::toggleLoopEnabled,
+                        onClearLoop = playerVm::clearLoop,
+                        onSetLoopGap = playerVm::setLoopGap,
+                        onSetLoopTarget = playerVm::setLoopTargetRepeats,
+                        onAddMarker = playerVm::addMarker,
+                        onUpdateMarker = playerVm::updateMarker,
+                        onDeleteMarker = playerVm::deleteMarker,
+                        onTogglePiano = playerVm::togglePiano,
+                        onPianoOctaveChange = playerVm::setPianoOctave,
+                        onPianoVolumeChange = playerVm::setPianoVolume,
+                        onTogglePianoLabels = playerVm::togglePianoLabels,
+                        onDownloadPreview = {
+                            searchVm.openQualityPickerForCurrentPreview()
+                            navigateTab(Routes.SEARCH)
+                        },
+                        onCancelDownload = searchVm::cancelActiveDownload,
+                        onOpenSettings = { navigateTab(Routes.SETTINGS) },
+                        onFolderPicked = playerVm::setExportFolderUri,
+                        onExport = playerVm::exportTrack,
+                        onClearExportMessage = playerVm::clearExportMessage,
+                        onClearError = playerVm.playerEngine::clearError,
+                    )
+                }
 
-            composable(Routes.SETTINGS) {
-                SettingsScreen(
-                    settings = settings,
-                    cacheBytes = cacheBytes,
-                    folderLabel = settingsVm.folderLabel(settings.exportTreeUri),
-                    onBack = { navController.popBackStack() },
-                    onSetExportFormat = settingsVm::setExportFormat,
-                    onSetMp3Kbps = settingsVm::setMp3Kbps,
-                    onSetM4aKbps = settingsVm::setM4aKbps,
-                    onSetExportTreeUri = settingsVm::setExportTreeUri,
-                    onSetLongPressStepMs = settingsVm::setLongPressStepMs,
-                    onSetPianoA4Hz = settingsVm::setPianoA4Hz,
-                    onSetThemeMode = settingsVm::setThemeMode,
-                    onSetDynamicColor = settingsVm::setDynamicColor,
-                    onClearCache = settingsVm::clearCache,
-                )
+                composable(Routes.LIBRARY) {
+                    LibraryScreen(
+                        state = libraryState,
+                        onFilterChange = libraryVm::setFilter,
+                        onOpenTrack = { track ->
+                            libraryVm.openTrack(track)
+                            navigateTab(Routes.PLAYER)
+                        },
+                        onDeleteTrack = libraryVm::deleteTrack,
+                        onDeleteExport = libraryVm::deleteExport,
+                        onImportAudio = { openAudioLauncher.launch(arrayOf("audio/*")) },
+                    )
+                }
+
+                composable(Routes.SETTINGS) {
+                    SettingsScreen(
+                        settings = settings,
+                        cacheBytes = cacheBytes,
+                        folderLabel = settingsVm.folderLabel(settings.exportTreeUri),
+                        onSetExportFormat = settingsVm::setExportFormat,
+                        onSetMp3Kbps = settingsVm::setMp3Kbps,
+                        onSetM4aKbps = settingsVm::setM4aKbps,
+                        onSetExportTreeUri = settingsVm::setExportTreeUri,
+                        onSetLongPressStepMs = settingsVm::setLongPressStepMs,
+                        onSetResumeRewindMs = settingsVm::setResumeRewindMs,
+                        onSetPianoA4Hz = settingsVm::setPianoA4Hz,
+                        onSetPianoLabels = settingsVm::setPianoLabels,
+                        onSetLiveSuggestions = settingsVm::setLiveSuggestions,
+                        onClearSearchHistory = settingsVm::clearSearchHistory,
+                        onSetThemeMode = settingsVm::setThemeMode,
+                        onSetDynamicColor = settingsVm::setDynamicColor,
+                        onClearCache = settingsVm::clearCache,
+                    )
+                }
             }
         }
     }

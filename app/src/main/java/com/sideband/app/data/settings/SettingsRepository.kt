@@ -29,6 +29,8 @@ data class AppSettings(
     val dynamicColor: Boolean = true,
     val pianoA4Hz: Int = 440,
     val pianoLabels: Boolean = true,
+    val liveSuggestions: Boolean = true,
+    val resumeRewindMs: Int = 0,
 )
 
 @Singleton
@@ -46,6 +48,8 @@ class SettingsRepository @Inject constructor(
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val PIANO_A4_HZ = intPreferencesKey("piano_a4_hz")
         val PIANO_LABELS = booleanPreferencesKey("piano_labels")
+        val LIVE_SUGGESTIONS = booleanPreferencesKey("live_suggestions")
+        val RESUME_REWIND_MS = intPreferencesKey("resume_rewind_ms")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -68,6 +72,8 @@ class SettingsRepository @Inject constructor(
             dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: true,
             pianoA4Hz = (prefs[Keys.PIANO_A4_HZ] ?: 440).coerceIn(432, 445),
             pianoLabels = prefs[Keys.PIANO_LABELS] ?: true,
+            liveSuggestions = prefs[Keys.LIVE_SUGGESTIONS] ?: true,
+            resumeRewindMs = prefs[Keys.RESUME_REWIND_MS] ?: 0,
         )
     }
 
@@ -107,5 +113,13 @@ class SettingsRepository @Inject constructor(
 
     suspend fun setPianoLabels(show: Boolean) {
         context.dataStore.edit { it[Keys.PIANO_LABELS] = show }
+    }
+
+    suspend fun setLiveSuggestions(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.LIVE_SUGGESTIONS] = enabled }
+    }
+
+    suspend fun setResumeRewindMs(ms: Int) {
+        context.dataStore.edit { it[Keys.RESUME_REWIND_MS] = ms.coerceAtLeast(0) }
     }
 }

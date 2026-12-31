@@ -7,6 +7,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,7 +19,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -39,16 +40,26 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.sideband.app.R
-import com.sideband.app.audio.player.LoadedTrack
+import com.sideband.app.audio.dsp.ChannelMixParams
+import com.sideband.app.audio.dsp.ChannelMode
+import com.sideband.app.audio.dsp.MonitorVersion
+import com.sideband.app.data.export.ExportUiState
 import com.sideband.app.data.settings.AppSettings
 import com.sideband.app.domain.model.ExportFormat
 import com.sideband.app.domain.model.ExportVersion
 import com.sideband.app.domain.util.FileNames
+import kotlin.math.abs
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ExportSheet(
-    track: LoadedTrack,
+    trackId: String,
+    artist: String,
+    title: String,
+    mixParams: ChannelMixParams,
+    speed: Float,
+    transposeSemitones: Int,
+    transposeCents: Int,
     settings: AppSettings,
     exportState: ExportUiState,
     onFolderPicked: (String) -> Unit,
@@ -62,8 +73,8 @@ fun ExportSheet(
     var format by remember { mutableStateOf(settings.exportFormat) }
     var mp3Kbps by remember { mutableIntStateOf(settings.mp3Kbps) }
     var m4aKbps by remember { mutableIntStateOf(settings.m4aKbps) }
-    var fileName by remember(track.videoId) {
-        mutableStateOf(FileNames.defaultBaseName(track.artist, track.title))
+    var fileName by remember(trackId) {
+        mutableStateOf(FileNames.defaultBaseName(artist, title))
     }
 
     val folderPicker = rememberLauncherForActivityResult(
@@ -80,6 +91,28 @@ fun ExportSheet(
         }
     }
 
+    val asHeardSummary = remember(mixParams, speed, transposeSemitones, transposeCents) {
+        val parts = mutableListOf<String>()
+        val mixDesc = when {
+            mixParams.version == MonitorVersion.PHASE_CANCELLED -> "Phase-Cancelled"
+            mixParams.mode == ChannelMode.LEFT_ONLY -> "L Only"
+            mixParams.mode == ChannelMode.RIGHT_ONLY -> "R Only"
+            mixParams.mode == ChannelMode.MONO_SUM -> "Mono Sum"
+            mixParams.mode == ChannelMode.CUSTOM -> {
+                "Custom ${(mixParams.leftWeight * 100).toInt()}/${(mixParams.rightWeight * 100).toInt()}/${(mixParams.diffWeight * 100).toInt()}%"
+            }
+            else -> "Stereo"
+        }
+        parts.add(mixDesc)
+        if (abs(speed - 1.0f) >= 0.005f) parts.add("${"%.2f".format(speed)}×")
+        if (transposeSemitones != 0 || transposeCents != 0) {
+            val stTxt = "${if (transposeSemitones >= 0) "+" else ""}$transposeSemitones st"
+            val ctTxt = if (transposeCents != 0) " ${if (transposeCents > 0) "+" else ""}$transposeCents ct" else ""
+            parts.add(stTxt + ctTxt)
+        }
+        "Includes: ${parts.joinToString(" · ")}"
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -93,15 +126,17 @@ fun ExportSheet(
             Text(stringResource(R.string.export_title), style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(4.dp))
             Text(
-                text = stringResource(R.string.export_pure_note),
+                text = if (version == ExportVersion.AS_HEARD) asHeardSummary
+                else stringResource(R.string.export_pure_note),
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (version == ExportVersion.AS_HEARD) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
             Spacer(Modifier.height(14.dp))
             Text(stringResource(R.string.export_version_label), style = MaterialTheme.typography.labelLarge)
             Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ExportVersion.entries.forEach { v ->
                     FilterChip(
                         selected = version == v,

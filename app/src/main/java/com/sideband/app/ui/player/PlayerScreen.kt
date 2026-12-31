@@ -2,8 +2,8 @@ package com.sideband.app.ui.player
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,37 +32,42 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Piano
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -72,30 +77,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
 import com.sideband.app.R
+import com.sideband.app.audio.dsp.ChannelMix
 import com.sideband.app.audio.dsp.ChannelMode
 import com.sideband.app.audio.dsp.MonitorVersion
 import com.sideband.app.audio.piano.PianoSynth
 import com.sideband.app.audio.player.PlayerUiState
 import com.sideband.app.data.db.MarkerEntity
 import com.sideband.app.data.download.DownloadExtractWorker
+import com.sideband.app.data.export.ExportUiState
 import com.sideband.app.data.settings.AppSettings
 import com.sideband.app.domain.model.ExportFormat
 import com.sideband.app.domain.model.ExportVersion
 import com.sideband.app.domain.util.TimeFormat
+import com.sideband.app.ui.components.TrackThumbnail
 import kotlin.math.roundToInt
 
 private val SPEED_PRESETS = listOf(0.25f, 0.5f, 0.6f, 0.75f, 0.85f, 1.0f, 1.25f, 1.5f)
 private val GAP_OPTIONS_MS = listOf(0L, 500L, 1000L, 2000L, 3000L)
 private val TARGET_REPEAT_OPTIONS = listOf<Int?>(null, 2, 4, 8, 16)
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlayerScreen(
     state: PlayerUiState,
@@ -110,6 +115,7 @@ fun PlayerScreen(
     onTogglePlayPause: () -> Unit,
     onSeek: (Long) -> Unit,
     onNudge: (Long) -> Unit,
+    onCycleResumeRewind: () -> Unit,
     onSelectVersion: (MonitorVersion) -> Unit,
     onSelectChannelMode: (ChannelMode) -> Unit,
     onSetCustomBlend: (Float, Float, Float) -> Unit,
@@ -172,6 +178,8 @@ fun PlayerScreen(
         return
     }
 
+    val isLocalImportInProgress = track.isPreview && track.sourceUrl.startsWith("content://")
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -185,13 +193,10 @@ fun PlayerScreen(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            AsyncImage(
-                model = track.thumbnailUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(14.dp)),
+            TrackThumbnail(
+                thumbnailUrl = track.thumbnailUrl,
+                size = 56.dp,
+                cornerRadius = 16.dp,
             )
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -210,7 +215,8 @@ fun PlayerScreen(
                 )
                 if (track.isPreview) {
                     Text(
-                        text = stringResource(R.string.player_preview_badge),
+                        text = if (isLocalImportInProgress) "Importing & preparing audio…"
+                        else stringResource(R.string.player_preview_badge),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.secondary,
                     )
@@ -224,7 +230,7 @@ fun PlayerScreen(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
                 ) {
-                    if (track.isPreview) {
+                    if (track.isPreview && !isLocalImportInProgress) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.player_menu_download)) },
                             leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
@@ -233,7 +239,7 @@ fun PlayerScreen(
                                 onDownloadPreview()
                             },
                         )
-                    } else {
+                    } else if (!track.isPreview) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.player_menu_export)) },
                             leadingIcon = { Icon(Icons.Rounded.Save, contentDescription = null) },
@@ -256,12 +262,12 @@ fun PlayerScreen(
             }
         }
 
-        // Active download progress banner
+        // Active download/import progress banner
         if (state.downloadProgress != null) {
             Spacer(Modifier.height(10.dp))
             Surface(
                 color = MaterialTheme.colorScheme.secondaryContainer,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
@@ -271,16 +277,17 @@ fun PlayerScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         val stageText = when (state.downloadStage) {
+                            DownloadExtractWorker.STAGE_COPYING -> "Importing audio…"
                             DownloadExtractWorker.STAGE_DECODING -> stringResource(R.string.quality_decoding)
                             DownloadExtractWorker.STAGE_ANALYZING -> stringResource(R.string.quality_analyzing)
-                            else -> stringResource(R.string.quality_downloading, state.downloadProgress)
+                            else -> stringResource(R.string.quality_downloading, state.downloadProgress.coerceAtLeast(0))
                         }
                         Text(stageText, style = MaterialTheme.typography.bodySmall)
                         TextButton(onClick = onCancelDownload) {
                             Text(stringResource(R.string.quality_cancel))
                         }
                     }
-                    if (state.downloadStage == DownloadExtractWorker.STAGE_DOWNLOADING) {
+                    if (state.downloadStage == DownloadExtractWorker.STAGE_DOWNLOADING && state.downloadProgress >= 0) {
                         LinearProgressIndicator(
                             progress = { (state.downloadProgress / 100f).coerceIn(0f, 1f) },
                             modifier = Modifier.fillMaxWidth(),
@@ -309,7 +316,7 @@ fun PlayerScreen(
             }
         }
 
-        // Playback error notice
+        // Playback / download error notice
         if (state.error != null) {
             Spacer(Modifier.height(10.dp))
             Surface(
@@ -351,7 +358,7 @@ fun PlayerScreen(
         } else {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(20.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(120.dp),
@@ -364,7 +371,8 @@ fun PlayerScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        text = stringResource(R.string.player_preview_waveform_hint),
+                        text = if (isLocalImportInProgress) "Waveform will appear once prepared…"
+                        else stringResource(R.string.player_preview_waveform_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -398,51 +406,69 @@ fun PlayerScreen(
 
         Spacer(Modifier.height(14.dp))
 
-        // Large prominent instant A/B toggle (Original vs. Phase-Cancelled)
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-            val isOrig = state.mixParams.version == MonitorVersion.ORIGINAL
-            SegmentedButton(
-                selected = isOrig,
-                onClick = { onSelectVersion(MonitorVersion.ORIGINAL) },
-                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                label = {
-                    Text(
-                        stringResource(R.string.player_original),
-                        fontWeight = if (isOrig) FontWeight.SemiBold else FontWeight.Normal,
-                    )
-                },
-            )
-            SegmentedButton(
-                selected = !isOrig,
-                onClick = { onSelectVersion(MonitorVersion.PHASE_CANCELLED) },
-                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                label = {
-                    Text(
-                        stringResource(R.string.player_phase_cancelled),
-                        fontWeight = if (!isOrig) FontWeight.SemiBold else FontWeight.Normal,
-                    )
-                },
-            )
+        // Expressive connected ToggleButton group (Original vs. Phase-Cancelled)
+        val isOrig = state.mixParams.version == MonitorVersion.ORIGINAL
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+        ) {
+            ToggleButton(
+                checked = isOrig,
+                onCheckedChange = { onSelectVersion(MonitorVersion.ORIGINAL) },
+                shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(
+                    stringResource(R.string.player_original),
+                    fontWeight = if (isOrig) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1,
+                )
+            }
+            ToggleButton(
+                checked = !isOrig,
+                onCheckedChange = { onSelectVersion(MonitorVersion.PHASE_CANCELLED) },
+                shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(
+                    stringResource(R.string.player_phase_cancelled),
+                    fontWeight = if (!isOrig) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1,
+                )
+            }
         }
 
         Spacer(Modifier.height(14.dp))
 
-        // Primary calm Play/Pause button (centered)
+        // Expressive Cookie9Sided Play/Pause button (with expressive LoadingIndicator when buffering)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            FilledIconButton(
-                onClick = onTogglePlayPause,
-                modifier = Modifier.size(64.dp),
+            Box(
+                modifier = Modifier.size(74.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = if (state.isPlaying) stringResource(R.string.player_pause)
-                    else stringResource(R.string.player_play),
-                    modifier = Modifier.size(34.dp),
-                )
+                FilledIconButton(
+                    onClick = onTogglePlayPause,
+                    shape = MaterialShapes.Cookie9Sided.toShape(),
+                    modifier = Modifier.size(74.dp),
+                ) {
+                    if (state.isBuffering) {
+                        LoadingIndicator(
+                            modifier = Modifier.size(34.dp),
+                            color = MaterialTheme.colorScheme.onPrimary,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (state.isPlaying) stringResource(R.string.player_pause)
+                            else stringResource(R.string.player_play),
+                            modifier = Modifier.size(36.dp),
+                        )
+                    }
+                }
             }
         }
 
@@ -452,8 +478,11 @@ fun PlayerScreen(
         PlayerPillDock(
             state = state,
             longPressStepMs = settings.longPressStepMs,
+            resumeRewindMs = settings.resumeRewindMs,
+            isLocalImportInProgress = isLocalImportInProgress,
             onTogglePlayPause = onTogglePlayPause,
             onNudge = onNudge,
+            onCycleResumeRewind = onCycleResumeRewind,
             onSetLoopA = { onSetLoopA(state.positionMs) },
             onSetLoopB = { onSetLoopB(state.positionMs) },
             onToggleLoop = onToggleLoop,
@@ -467,8 +496,9 @@ fun PlayerScreen(
             onOpenMarkers = { showMarkersSheet = true },
             onTogglePiano = onTogglePiano,
             onExportOrDownload = {
-                if (track.isPreview) onDownloadPreview()
-                else {
+                if (track.isPreview) {
+                    if (!isLocalImportInProgress) onDownloadPreview()
+                } else {
                     onClearExportMessage()
                     showExportSheet = true
                 }
@@ -494,10 +524,15 @@ fun PlayerScreen(
         Spacer(Modifier.height(20.dp))
     }
 
-    // Bottom sheets
     if (showExportSheet) {
         ExportSheet(
-            track = track,
+            trackId = track.videoId,
+            artist = track.artist,
+            title = track.title,
+            mixParams = state.mixParams,
+            speed = state.speed,
+            transposeSemitones = state.transposeSemitones,
+            transposeCents = state.transposeCents,
             settings = settings,
             exportState = exportState,
             onFolderPicked = onFolderPicked,
@@ -546,8 +581,11 @@ fun PlayerScreen(
 private fun PlayerPillDock(
     state: PlayerUiState,
     longPressStepMs: Int,
+    resumeRewindMs: Int,
+    isLocalImportInProgress: Boolean,
     onTogglePlayPause: () -> Unit,
     onNudge: (Long) -> Unit,
+    onCycleResumeRewind: () -> Unit,
     onSetLoopA: () -> Unit,
     onSetLoopB: () -> Unit,
     onToggleLoop: () -> Unit,
@@ -565,9 +603,10 @@ private fun PlayerPillDock(
     val pagerState = rememberPagerState(pageCount = { 4 })
 
     Surface(
-        shape = RoundedCornerShape(32.dp),
+        shape = RoundedCornerShape(34.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = 6.dp,
-        shadowElevation = 4.dp,
+        shadowElevation = 6.dp,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -667,6 +706,23 @@ private fun PlayerPillDock(
                                     }
                                     val gapSec = if (state.loop.gapMs == 0L) "0s" else "${state.loop.gapMs / 1000.0}s"
                                     Text("$countTxt · ${stringResource(R.string.player_loop_gap, gapSec)}")
+                                },
+                            )
+                            FilterChip(
+                                selected = resumeRewindMs > 0,
+                                onClick = onCycleResumeRewind,
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.Replay, contentDescription = null, modifier = Modifier.size(16.dp))
+                                },
+                                label = {
+                                    val txt = when (resumeRewindMs) {
+                                        0 -> "↺ Off"
+                                        500 -> "↺ 0.5s"
+                                        1000 -> "↺ 1s"
+                                        2000 -> "↺ 2s"
+                                        else -> "↺ ${resumeRewindMs}ms"
+                                    }
+                                    Text(txt)
                                 },
                             )
                         }
@@ -777,7 +833,10 @@ private fun PlayerPillDock(
                             Spacer(Modifier.width(6.dp))
                             Text("Piano")
                         }
-                        OutlinedButton(onClick = onExportOrDownload) {
+                        OutlinedButton(
+                            onClick = onExportOrDownload,
+                            enabled = !isLocalImportInProgress,
+                        ) {
                             Icon(
                                 if (state.track?.isPreview == true) Icons.Rounded.Download else Icons.Rounded.Save,
                                 contentDescription = null,
@@ -796,7 +855,7 @@ private fun PlayerPillDock(
                     val active = pagerState.currentPage == i
                     Box(
                         modifier = Modifier
-                            .size(if (active) 8.dp else 6.dp)
+                            .size(width = if (active) 18.dp else 6.dp, height = 6.dp)
                             .clip(CircleShape)
                             .background(
                                 if (active) MaterialTheme.colorScheme.primary
@@ -832,7 +891,6 @@ private fun NudgePill(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CustomBlendSheet(
     state: PlayerUiState,
@@ -842,6 +900,7 @@ private fun CustomBlendSheet(
     var left by remember { mutableFloatStateOf(state.mixParams.leftWeight) }
     var right by remember { mutableFloatStateOf(state.mixParams.rightWeight) }
     var diff by remember { mutableFloatStateOf(state.mixParams.diffWeight) }
+    var lockLR by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -863,11 +922,52 @@ private fun CustomBlendSheet(
             Spacer(Modifier.height(14.dp))
 
             Text(stringResource(R.string.player_mix_left_pct, (left * 100).roundToInt()))
-            Slider(value = left, onValueChange = { left = it; onBlendChange(left, right, diff) })
+            Slider(
+                value = left,
+                onValueChange = { newL ->
+                    if (lockLR) {
+                        right = ChannelMix.linkedBlend(newL, left, right)
+                    }
+                    left = newL
+                    onBlendChange(left, right, diff)
+                },
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconToggleButton(
+                    checked = lockLR,
+                    onCheckedChange = { lockLR = it },
+                ) {
+                    Icon(
+                        imageVector = if (lockLR) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                        contentDescription = if (lockLR) "Unlock Left and Right" else "Lock Left and Right",
+                    )
+                }
+                Text(
+                    text = if (lockLR) "L & R linked" else "Link L & R",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (lockLR) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
 
             Text(stringResource(R.string.player_mix_right_pct, (right * 100).roundToInt()))
-            Slider(value = right, onValueChange = { right = it; onBlendChange(left, right, diff) })
+            Slider(
+                value = right,
+                onValueChange = { newR ->
+                    if (lockLR) {
+                        left = ChannelMix.linkedBlend(newR, right, left)
+                    }
+                    right = newR
+                    onBlendChange(left, right, diff)
+                },
+            )
 
+            Spacer(Modifier.height(6.dp))
             Text(stringResource(R.string.player_mix_diff_pct, (diff * 100).roundToInt()))
             Slider(value = diff, onValueChange = { diff = it; onBlendChange(left, right, diff) })
 
@@ -883,7 +983,6 @@ private fun CustomBlendSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MarkersSheet(
     isPreview: Boolean,
@@ -1006,7 +1105,7 @@ private fun MarkersSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LoopSettingsSheet(
     gapMs: Long,

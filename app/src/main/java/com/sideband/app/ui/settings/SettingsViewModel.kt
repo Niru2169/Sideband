@@ -3,6 +3,7 @@ package com.sideband.app.ui.settings
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.sideband.app.data.db.SearchHistoryDao
 import com.sideband.app.data.export.ExportEngine
 import com.sideband.app.data.settings.AppSettings
 import com.sideband.app.data.settings.SettingsRepository
@@ -26,6 +27,7 @@ class SettingsViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val settingsRepository: SettingsRepository,
     private val exportEngine: ExportEngine,
+    private val searchHistoryDao: SearchHistoryDao,
 ) : ViewModel() {
 
     val settings: StateFlow<AppSettings> = settingsRepository.settings
@@ -70,6 +72,25 @@ class SettingsViewModel @Inject constructor(
 
     fun setPianoA4Hz(hz: Int) {
         viewModelScope.launch { settingsRepository.setPianoA4Hz(hz) }
+    }
+
+    fun setPianoLabels(show: Boolean) {
+        viewModelScope.launch { settingsRepository.setPianoLabels(show) }
+    }
+
+    fun setLiveSuggestions(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setLiveSuggestions(enabled) }
+    }
+
+    fun setResumeRewindMs(ms: Int) {
+        viewModelScope.launch { settingsRepository.setResumeRewindMs(ms) }
+    }
+
+    fun clearSearchHistory(onDone: () -> Unit) {
+        viewModelScope.launch {
+            searchHistoryDao.clear()
+            onDone()
+        }
     }
 
     fun refreshCacheSize() {

@@ -10,10 +10,12 @@ import com.sideband.app.audio.player.PlayerUiState
 import com.sideband.app.audio.wav.WavFile
 import com.sideband.app.data.db.MarkerDao
 import com.sideband.app.data.db.MarkerEntity
-import com.sideband.app.data.db.TrackDao
 import com.sideband.app.data.export.ExportEngine
+import com.sideband.app.data.export.ExportUiState
 import com.sideband.app.data.settings.AppSettings
 import com.sideband.app.data.settings.SettingsRepository
+import com.sideband.app.data.status.ProcessingJob
+import com.sideband.app.data.status.ProcessingStatus
 import com.sideband.app.domain.model.ExportFormat
 import com.sideband.app.domain.model.ExportVersion
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -24,42 +26,37 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import javax.inject.Inject
-
-data class ExportUiState(
-    val isExporting: Boolean = false,
-    val message: String? = null,
-    val error: String? = null,
-)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class PlayerViewModel @Inject constructor(
     val playerEngine: PlayerEngine,
     private val markerDao: MarkerDao,
-    private val trackDao: TrackDao,
     private val exportEngine: ExportEngine,
     private val settingsRepository: SettingsRepository,
+    processingStatus: ProcessingStatus,
 ) : ViewModel() {
 
     val playerState: StateFlow<PlayerUiState> = playerEngine.state
 
     val settings: StateFlow<AppSettings> = settingsRepository.settings
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
+
+    val processingJobs: StateFlow<List<ProcessingJob>> = processingStatus.jobs
+
+    val exportState: StateFlow<ExportUiState> = exportEngine.exportState
 
     private val _peaks = MutableStateFlow(FloatArray(0))
     val peaks: StateFlow<FloatArray> = _peaks.asStateFlow()
-
-    private val _exportState = MutableStateFlow(ExportUiState())
-    val exportState: StateFlow<ExportUiState> = _exportState.asStateFlow()
 
     private val _pianoOpen = MutableStateFlow(false)
     val pianoOpen: StateFlow<Boolean> = _pianoOpen.asStateFlow()
@@ -100,6 +97,7 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             settingsRepository.settings.collect { s ->
                 pianoSynth.a4Hz = s.pianoA4Hz.toDouble()
+                playerEngine.resumeRewindMs = s.resumeRewindMs
             }
         }
     }
@@ -121,6 +119,19 @@ class PlayerViewModel @Inject constructor(
     fun clearLoop() = playerEngine.clearLoop()
     fun setLoopGap(gapMs: Long) = playerEngine.setLoopGap(gapMs)
     fun setLoopTargetRepeats(target: Int?) = playerEngine.setLoopTargetRepeats(target)
+
+    fun cycleResumeRewind() {
+        viewModelScope.launch {
+            val current = settingsRepository.settings.first().resumeRewindMs
+            val next = when (current) {
+                0 -> 500
+                500 -> 1000
+                1000 -> 2000
+                else -> 0
+            }
+            settingsRepository.setResumeRewindMs(next)
+        }
+    }
 
     fun addMarker(label: String, positionMs: Long = playerState.value.positionMs) {
         val track = playerState.value.track ?: return
@@ -153,9 +164,12 @@ class PlayerViewModel @Inject constructor(
         val next = !_pianoOpen.value
         _pianoOpen.value = next
         if (next) {
-            pianoSynth.volume = _pianoVolume.value
-            pianoSynth.a4Hz = settings.value.pianoA4Hz.toDouble()
-            pianoSynth.start()
+            viewModelScope.launch {
+                val s = settingsRepository.settings.first()
+                pianoSynth.volume = _pianoVolume.value
+                pianoSynth.a4Hz = s.pianoA4Hz.toDouble()
+                pianoSynth.start()
+            }
         } else {
             pianoSynth.stop()
         }
@@ -173,7 +187,8 @@ class PlayerViewModel @Inject constructor(
 
     fun togglePianoLabels() {
         viewModelScope.launch {
-            settingsRepository.setPianoLabels(!settings.value.pianoLabels)
+            val current = settingsRepository.settings.first().pianoLabels
+            settingsRepository.setPianoLabels(!current)
         }
     }
 
@@ -190,39 +205,24 @@ class PlayerViewModel @Inject constructor(
         mp3Kbps: Int,
         m4aKbps: Int,
     ) {
-        val track = playerState.value.track ?: return
-        val treeUri = settings.value.exportTreeUri ?: return
-        if (track.isPreview) return
-
-        _exportState.update { ExportUiState(isExporting = true) }
-        viewModelScope.launch {
-            val entity = trackDao.getById(track.videoId)
-            if (entity == null) {
-                _exportState.update { ExportUiState(error = "Track not found on device.") }
-                return@launch
-            }
-            runCatching {
-                exportEngine.export(
-                    track = entity,
-                    treeUriString = treeUri,
-                    version = version,
-                    format = format,
-                    baseName = baseName,
-                    mp3Kbps = mp3Kbps,
-                    m4aKbps = m4aKbps,
-                )
-            }.onSuccess {
-                _exportState.update { ExportUiState(message = "Saved to your Sideband folder") }
-            }.onFailure { e ->
-                _exportState.update {
-                    ExportUiState(error = e.localizedMessage ?: "Export failed.")
-                }
-            }
-        }
+        val st = playerState.value
+        val track = st.track ?: return
+        exportEngine.startExport(
+            trackId = track.videoId,
+            version = version,
+            format = format,
+            baseName = baseName,
+            mp3Kbps = mp3Kbps,
+            m4aKbps = m4aKbps,
+            mixParams = st.mixParams,
+            speed = st.speed,
+            semitones = st.transposeSemitones,
+            cents = st.transposeCents,
+        )
     }
 
     fun clearExportMessage() {
-        _exportState.update { ExportUiState() }
+        exportEngine.clearStatus()
     }
 
     override fun onCleared() {

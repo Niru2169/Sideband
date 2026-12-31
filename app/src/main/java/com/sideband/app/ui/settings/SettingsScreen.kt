@@ -5,42 +5,61 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sideband.app.R
 import com.sideband.app.data.settings.AppSettings
@@ -50,27 +69,36 @@ import com.sideband.app.domain.util.TimeFormat
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
     cacheBytes: Long,
     folderLabel: String?,
-    onBack: () -> Unit,
     onSetExportFormat: (ExportFormat) -> Unit,
     onSetMp3Kbps: (Int) -> Unit,
     onSetM4aKbps: (Int) -> Unit,
     onSetExportTreeUri: (String) -> Unit,
     onSetLongPressStepMs: (Int) -> Unit,
+    onSetResumeRewindMs: (Int) -> Unit,
     onSetPianoA4Hz: (Int) -> Unit,
+    onSetPianoLabels: (Boolean) -> Unit,
+    onSetLiveSuggestions: (Boolean) -> Unit,
+    onClearSearchHistory: (onDone: () -> Unit) -> Unit,
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetDynamicColor: (Boolean) -> Unit,
     onClearCache: (onDone: () -> Unit) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val clearedMsg = stringResource(R.string.settings_cache_cleared)
+
+    var searchExpanded by rememberSaveable { mutableStateOf(false) }
+    var playerExpanded by rememberSaveable { mutableStateOf(false) }
+    var libraryExpanded by rememberSaveable { mutableStateOf(false) }
+    var generalExpanded by rememberSaveable { mutableStateOf(false) }
 
     val folderPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree(),
@@ -87,185 +115,343 @@ fun SettingsScreen(
     }
 
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.settings_title)) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                    }
-                },
-            )
-        },
+        modifier = modifier,
         snackbarHost = { SnackbarHost(snackbar) },
-    ) { padding ->
-        Column(
+    ) { innerPadding ->
+        LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 8.dp),
+                .padding(innerPadding)
+                .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
         ) {
-            // Export section
-            SectionHeader(stringResource(R.string.settings_section_export))
-            Text(stringResource(R.string.settings_default_format), style = MaterialTheme.typography.bodyMedium)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ExportFormat.entries.forEach { f ->
-                    FilterChip(
-                        selected = settings.exportFormat == f,
-                        onClick = { onSetExportFormat(f) },
-                        label = { Text(f.label) },
-                    )
-                }
+            item {
+                Text(
+                    text = stringResource(R.string.settings_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                )
             }
-            Text(stringResource(R.string.settings_mp3_quality), style = MaterialTheme.typography.bodyMedium)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(192, 320).forEach { k ->
-                    FilterChip(
-                        selected = settings.mp3Kbps == k,
-                        onClick = { onSetMp3Kbps(k) },
-                        label = { Text("$k kbps") },
-                    )
-                }
-            }
-            Text(stringResource(R.string.settings_m4a_quality), style = MaterialTheme.typography.bodyMedium)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(192, 256).forEach { k ->
-                    FilterChip(
-                        selected = settings.m4aKbps == k,
-                        onClick = { onSetM4aKbps(k) },
-                        label = { Text("$k kbps") },
-                    )
-                }
-            }
-            Text(stringResource(R.string.settings_export_folder), style = MaterialTheme.typography.bodyMedium)
-            Text(
-                folderLabel ?: "Not chosen yet",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            OutlinedButton(
-                onClick = {
-                    val initial = runCatching {
-                        DocumentsContract.buildDocumentUri(
-                            "com.android.externalstorage.documents",
-                            "primary:Documents",
+
+            // 1. Search settings
+            item {
+                val summary = if (settings.liveSuggestions) "Live suggestions on" else "Live suggestions off"
+                ExpandableSettingsSection(
+                    icon = Icons.Rounded.Search,
+                    title = "Search",
+                    summary = summary,
+                    expanded = searchExpanded,
+                    onToggle = { searchExpanded = !searchExpanded },
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Live suggestions", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "Show YouTube autocomplete suggestions while typing",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = settings.liveSuggestions,
+                            onCheckedChange = onSetLiveSuggestions,
                         )
-                    }.getOrNull()
-                    folderPicker.launch(initial)
-                },
-            ) {
-                Icon(Icons.Rounded.FolderOpen, contentDescription = null)
-                Text("  " + stringResource(R.string.export_choose_folder))
-            }
-
-            HorizontalDivider()
-
-            // Player & Piano
-            SectionHeader(stringResource(R.string.settings_section_player))
-            Text(stringResource(R.string.settings_long_press_nudge), style = MaterialTheme.typography.bodyMedium)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(50, 250).forEach { ms ->
-                    FilterChip(
-                        selected = settings.longPressStepMs == ms,
-                        onClick = { onSetLongPressStepMs(ms) },
-                        label = { Text("±$ms ms") },
-                    )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            onClearSearchHistory {
+                                scope.launch { snackbar.showSnackbar("Search history cleared") }
+                            }
+                        },
+                    ) {
+                        Text("Clear search history")
+                    }
                 }
             }
-            Text(
-                "${stringResource(R.string.settings_piano_a4)}: ${settings.pianoA4Hz} Hz",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Slider(
-                value = settings.pianoA4Hz.toFloat(),
-                onValueChange = { onSetPianoA4Hz(it.roundToInt()) },
-                valueRange = 432f..445f,
-                steps = 12,
-            )
 
-            HorizontalDivider()
-
-            // Appearance
-            SectionHeader(stringResource(R.string.settings_section_appearance))
-            Text(stringResource(R.string.settings_theme_mode), style = MaterialTheme.typography.bodyMedium)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(
-                    ThemeMode.SYSTEM to stringResource(R.string.settings_theme_system),
-                    ThemeMode.LIGHT to stringResource(R.string.settings_theme_light),
-                    ThemeMode.DARK to stringResource(R.string.settings_theme_dark),
-                ).forEach { (mode, label) ->
-                    FilterChip(
-                        selected = settings.themeMode == mode,
-                        onClick = { onSetThemeMode(mode) },
-                        label = { Text(label) },
-                    )
+            // 2. Player settings
+            item {
+                val rewindLabel = when (settings.resumeRewindMs) {
+                    0 -> "rewind off"
+                    500 -> "rewind 0.5s"
+                    1000 -> "rewind 1s"
+                    2000 -> "rewind 2s"
+                    else -> "rewind ${settings.resumeRewindMs}ms"
                 }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(stringResource(R.string.settings_dynamic_color), style = MaterialTheme.typography.bodyMedium)
+                ExpandableSettingsSection(
+                    icon = Icons.Rounded.GraphicEq,
+                    title = "Player",
+                    summary = "Nudge ±${settings.longPressStepMs}ms · $rewindLabel · A=${settings.pianoA4Hz}Hz",
+                    expanded = playerExpanded,
+                    onToggle = { playerExpanded = !playerExpanded },
+                ) {
+                    Text(stringResource(R.string.settings_long_press_nudge), style = MaterialTheme.typography.bodyMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(50, 250).forEach { ms ->
+                            FilterChip(
+                                selected = settings.longPressStepMs == ms,
+                                onClick = { onSetLongPressStepMs(ms) },
+                                label = { Text("±$ms ms") },
+                            )
+                        }
+                    }
+                    Text("Rewind on resume", style = MaterialTheme.typography.bodyMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            0 to "Off",
+                            500 to "0.5s",
+                            1000 to "1s",
+                            2000 to "2s",
+                        ).forEach { (ms, label) ->
+                            FilterChip(
+                                selected = settings.resumeRewindMs == ms,
+                                onClick = { onSetResumeRewindMs(ms) },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
                     Text(
-                        stringResource(R.string.settings_dynamic_color_desc),
+                        "${stringResource(R.string.settings_piano_a4)}: ${settings.pianoA4Hz} Hz",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Slider(
+                        value = settings.pianoA4Hz.toFloat(),
+                        onValueChange = { onSetPianoA4Hz(it.roundToInt()) },
+                        valueRange = 432f..445f,
+                        steps = 12,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Show piano key labels", style = MaterialTheme.typography.bodyMedium)
+                        Switch(
+                            checked = settings.pianoLabels,
+                            onCheckedChange = onSetPianoLabels,
+                        )
+                    }
+                }
+            }
+
+            // 3. Library & Export settings
+            item {
+                val folderShort = folderLabel ?: "No folder chosen"
+                ExpandableSettingsSection(
+                    icon = Icons.Rounded.LibraryMusic,
+                    title = "Library & Export",
+                    summary = "${settings.exportFormat.label} · $folderShort",
+                    expanded = libraryExpanded,
+                    onToggle = { libraryExpanded = !libraryExpanded },
+                ) {
+                    Text(stringResource(R.string.settings_default_format), style = MaterialTheme.typography.bodyMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ExportFormat.entries.forEach { f ->
+                            FilterChip(
+                                selected = settings.exportFormat == f,
+                                onClick = { onSetExportFormat(f) },
+                                label = { Text(f.label) },
+                            )
+                        }
+                    }
+                    Text(stringResource(R.string.settings_mp3_quality), style = MaterialTheme.typography.bodyMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(192, 320).forEach { k ->
+                            FilterChip(
+                                selected = settings.mp3Kbps == k,
+                                onClick = { onSetMp3Kbps(k) },
+                                label = { Text("$k kbps") },
+                            )
+                        }
+                    }
+                    Text(stringResource(R.string.settings_m4a_quality), style = MaterialTheme.typography.bodyMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(192, 256).forEach { k ->
+                            FilterChip(
+                                selected = settings.m4aKbps == k,
+                                onClick = { onSetM4aKbps(k) },
+                                label = { Text("$k kbps") },
+                            )
+                        }
+                    }
+                    Text(stringResource(R.string.settings_export_folder), style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        folderLabel ?: "Not chosen yet",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val initial = runCatching {
+                                DocumentsContract.buildDocumentUri(
+                                    "com.android.externalstorage.documents",
+                                    "primary:Documents",
+                                )
+                            }.getOrNull()
+                            folderPicker.launch(initial)
+                        },
+                    ) {
+                        Icon(Icons.Rounded.FolderOpen, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.export_choose_folder))
+                    }
+                }
+            }
+
+            // 4. General (Appearance, Storage & About)
+            item {
+                val themeLabel = when (settings.themeMode) {
+                    ThemeMode.SYSTEM -> "System"
+                    ThemeMode.LIGHT -> "Light"
+                    ThemeMode.DARK -> "Dark"
+                }
+                ExpandableSettingsSection(
+                    icon = Icons.Rounded.Tune,
+                    title = "General",
+                    summary = "$themeLabel · Cache ${TimeFormat.bytes(cacheBytes)}",
+                    expanded = generalExpanded,
+                    onToggle = { generalExpanded = !generalExpanded },
+                ) {
+                    Text(stringResource(R.string.settings_theme_mode), style = MaterialTheme.typography.bodyMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            ThemeMode.SYSTEM to stringResource(R.string.settings_theme_system),
+                            ThemeMode.LIGHT to stringResource(R.string.settings_theme_light),
+                            ThemeMode.DARK to stringResource(R.string.settings_theme_dark),
+                        ).forEach { (mode, label) ->
+                            FilterChip(
+                                selected = settings.themeMode == mode,
+                                onClick = { onSetThemeMode(mode) },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.settings_dynamic_color), style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                stringResource(R.string.settings_dynamic_color_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = settings.dynamicColor,
+                            onCheckedChange = onSetDynamicColor,
+                        )
+                    }
+                    HorizontalDivider()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            stringResource(R.string.settings_cache_size, TimeFormat.bytes(cacheBytes)),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                onClearCache {
+                                    scope.launch { snackbar.showSnackbar(clearedMsg) }
+                                }
+                            },
+                        ) {
+                            Text(stringResource(R.string.settings_clear_cache))
+                        }
+                    }
+                    HorizontalDivider()
+                    Text(stringResource(R.string.settings_about_title), style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        stringResource(R.string.settings_about_body),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(
-                    checked = settings.dynamicColor,
-                    onCheckedChange = onSetDynamicColor,
-                )
             }
-
-            HorizontalDivider()
-
-            // Storage
-            SectionHeader(stringResource(R.string.settings_section_storage))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    stringResource(R.string.settings_cache_size, TimeFormat.bytes(cacheBytes)),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                OutlinedButton(
-                    onClick = {
-                        onClearCache {
-                            scope.launch { snackbar.showSnackbar(clearedMsg) }
-                        }
-                    },
-                ) {
-                    Text(stringResource(R.string.settings_clear_cache))
-                }
-            }
-
-            HorizontalDivider()
-
-            // About
-            SectionHeader(stringResource(R.string.settings_section_about))
-            Text(stringResource(R.string.settings_about_title), style = MaterialTheme.typography.titleMedium)
-            Text(
-                stringResource(R.string.settings_about_body),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(24.dp))
         }
     }
 }
 
 @Composable
-private fun SectionHeader(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
+private fun ExpandableSettingsSection(
+    icon: ImageVector,
+    title: String,
+    summary: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    val chevronAngle by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = spatial,
+        label = "chevron",
     )
+
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        tonalElevation = 1.dp,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onToggle)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp),
+                )
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = title, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Rounded.ExpandMore,
+                    contentDescription = if (expanded) "Collapse" else "Expand",
+                    modifier = Modifier.rotate(chevronAngle),
+                )
+            }
+
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically(animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(),
+                exit = shrinkVertically(animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeOut(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    HorizontalDivider()
+                    Spacer(Modifier.height(2.dp))
+                    content()
+                }
+            }
+        }
+    }
 }

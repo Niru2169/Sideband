@@ -108,6 +108,9 @@ class PlayerEngine @Inject constructor(
     val channelMixProcessor = ChannelMixAudioProcessor()
     val soundTouchProcessor = SoundTouchAudioProcessor()
 
+    @Volatile
+    var resumeRewindMs: Int = 0
+
     private val okHttpDataSourceFactory = OkHttpDataSource.Factory(okHttpClient)
         .setUserAgent(NewPipeDownloader.USER_AGENT)
     private val dataSourceFactory = DefaultDataSource.Factory(context, okHttpDataSourceFactory)
@@ -219,6 +222,128 @@ class PlayerEngine @Inject constructor(
         player.playWhenReady = true
     }
 
+    fun loadLocalPreview(
+        id: String,
+        title: String,
+        artist: String,
+        durationMs: Long,
+        contentUri: android.net.Uri,
+    ) {
+        cancelGapAndLoopMessage()
+        val loaded = LoadedTrack(
+            videoId = id,
+            title = title,
+            artist = artist,
+            durationMs = durationMs,
+            thumbnailUrl = null,
+            sourceUrl = contentUri.toString(),
+            isPreview = true,
+            isNearMono = false,
+        )
+        _state.update {
+            it.copy(
+                track = loaded,
+                positionMs = 0L,
+                durationMs = durationMs,
+                loop = LoopState(),
+                error = null,
+            )
+        }
+        val item = MediaItem.Builder()
+            .setMediaId(id)
+            .setUri(contentUri)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(title)
+                    .setArtist(artist)
+                    .build(),
+            )
+            .build()
+        player.setMediaItem(item)
+        applyPlaybackParameters()
+        player.prepare()
+        player.playWhenReady = true
+    }
+
+    /**
+     * Seamlessly swaps an already-playing preview/import track to its decoded local PCM WAV
+     * while preserving the playhead position, play/pause state, channel mix, speed, and pitch.
+     */
+    fun swapToLocal(entity: TrackEntity) {
+        val current = _state.value
+        val sameTrack = current.track?.videoId == entity.videoId
+        val resumePos = if (sameTrack) player.currentPosition.coerceAtLeast(0L) else 0L
+        val wasPlaying = if (sameTrack) player.playWhenReady || player.isPlaying else true
+
+        if (!sameTrack) {
+            cancelGapAndLoopMessage()
+        }
+
+        val loaded = LoadedTrack(
+            videoId = entity.videoId,
+            title = entity.title,
+            artist = entity.artist,
+            durationMs = entity.durationMs,
+            thumbnailUrl = entity.thumbnailUrl,
+            sourceUrl = entity.sourceUrl,
+            isPreview = false,
+            isNearMono = entity.isNearMono,
+            wavPath = entity.wavPath,
+            peaksPath = entity.peaksPath,
+            sampleRate = entity.sampleRate,
+            channels = entity.channels,
+            diffRmsDbfs = entity.diffRmsDbfs,
+        )
+        _state.update {
+            it.copy(
+                track = loaded,
+                positionMs = resumePos,
+                durationMs = entity.durationMs,
+                loop = if (sameTrack) it.loop else LoopState(),
+                error = null,
+            )
+        }
+        val item = MediaItem.Builder()
+            .setMediaId(entity.videoId)
+            .setUri(android.net.Uri.fromFile(File(entity.wavPath)))
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(entity.title)
+                    .setArtist(entity.artist)
+                    .build(),
+            )
+            .build()
+        player.setMediaItem(item, resumePos)
+        applyPlaybackParameters()
+        player.prepare()
+        player.playWhenReady = wasPlaying
+
+        if (sameTrack) {
+            rebuildLoopMessage()
+        } else {
+            restoreSavedLoop(entity.videoId)
+        }
+    }
+
+    private fun restoreSavedLoop(videoId: String) {
+        scope.launch {
+            val saved = loopDao.getForTrack(videoId)
+            if (saved != null && _state.value.track?.videoId == videoId) {
+                _state.update {
+                    it.copy(
+                        loop = LoopState(
+                            aMs = saved.aMs,
+                            bMs = saved.bMs,
+                            enabled = false,
+                            gapMs = saved.gapMs,
+                            targetRepeats = saved.targetRepeats,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
     fun loadLocalTrack(entity: TrackEntity) {
         cancelGapAndLoopMessage()
         val loaded = LoadedTrack(
@@ -259,24 +384,7 @@ class PlayerEngine @Inject constructor(
         applyPlaybackParameters()
         player.prepare()
         player.playWhenReady = true
-
-        // Restore persisted A-B loop for this track
-        scope.launch {
-            val saved = loopDao.getForTrack(entity.videoId)
-            if (saved != null && _state.value.track?.videoId == entity.videoId) {
-                _state.update {
-                    it.copy(
-                        loop = LoopState(
-                            aMs = saved.aMs,
-                            bMs = saved.bMs,
-                            enabled = false,
-                            gapMs = saved.gapMs,
-                            targetRepeats = saved.targetRepeats,
-                        ),
-                    )
-                }
-            }
-        }
+        restoreSavedLoop(entity.videoId)
     }
 
     fun togglePlayPause() {
@@ -290,6 +398,16 @@ class PlayerEngine @Inject constructor(
         } else {
             if (player.playbackState == Player.STATE_ENDED) {
                 player.seekTo(0L)
+            } else {
+                val rewind = resumeRewindMs.toLong()
+                val pos = player.currentPosition
+                if (rewind > 0L && pos >= 50L) {
+                    val loop = _state.value.loop
+                    val floor = if (loop.enabled && loop.aMs != null) loop.aMs else 0L
+                    val target = (pos - rewind).coerceAtLeast(floor)
+                    player.seekTo(target)
+                    _state.update { it.copy(positionMs = target) }
+                }
             }
             player.play()
         }
@@ -517,6 +635,10 @@ class PlayerEngine @Inject constructor(
                 downloadStage = stage,
             )
         }
+    }
+
+    fun reportError(message: String) {
+        _state.update { it.copy(error = message) }
     }
 
     fun clearError() {
