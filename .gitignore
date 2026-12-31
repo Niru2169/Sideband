@@ -13,3 +13,4 @@ captures/
 icons/*.xcf
 .DS_Store
 Thumbs.db
+.trash

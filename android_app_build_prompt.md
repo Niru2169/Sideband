@@ -1,7 +1,6 @@
-# Sideband
-## Android App Build Prompt — On-Device Phase-Cancellation Audio Extractor
+# Android App Build Prompt — On-Device Phase-Cancellation Audio Extractor
 
-Ready-to-paste specification split into a Base MVP Prompt and segmented Future Feature Prompts. Updated December 30, 2026.
+Ready-to-paste specification split into a Base MVP Prompt and segmented Future Feature Prompts. Updated December 31, 2026.
 
 ---
 
@@ -10,8 +9,8 @@ Ready-to-paste specification split into a Base MVP Prompt and segmented Future F
 | Decision Area | Architectural Choice & Rationale |
 | :--- | :--- |
 | **Platform & Language** | Native Android using Kotlin and Jetpack Compose (best native fit and zero bridge overhead; any future web app will be written separately). |
-| **Android SDK Targets** | `minSdk = 31` (Android 12, enabling native Material You dynamic color across every supported device) and `targetSdk = 36` (Android 16, matching [Google Play target API requirements](https://developer.android.com/google/play/requirements/target-sdk) in effect since August 31, 2026). |
-| **UI Framework** | Latest Jetpack Compose Material 3 ([Compose Material 3 releases](https://developer.android.com/jetpack/androidx/releases/compose-material3)) — stable `1.4.0` baseline, or opt into `MaterialExpressiveTheme` (Material 3 Expressive, `1.5.0-beta` / `1.6.x` preview) for expressive spring motion and updated components — driven by device `dynamicColorScheme`. |
+| **Android SDK Targets** | `minSdk = 31` (Android 12, enabling native dynamic color across every supported device for Material 3 Expressive) and `targetSdk = 36` (Android 16, matching [Google Play target API requirements](https://developer.android.com/google/play/requirements/target-sdk) in effect since August 31, 2026). |
+| **UI Framework** | Latest Jetpack Compose **Material 3 Expressive** ([Compose Material 3 releases](https://developer.android.com/jetpack/androidx/releases/compose-material3)) — using `MaterialExpressiveTheme` (`1.5.0-beta` / `1.6.x` preview) for expressive spring motion, updated shape tokens, and emphasized typography, driven by the device's dynamic `colorScheme`. |
 | **On-Device YouTube Extraction (No External Apps)** | Primary choice is [NewPipeExtractor](https://github.com/teamnewpipe/newpipeextractor) (`v0.26.x`, lightweight pure JVM/Kotlin-compatible, built-in YouTube search and stream extraction, no Python runtime; requires `coreLibraryDesugaring` with `desugar_jdk_libs_nio` for `minSdk` below 33). Put extraction behind an interface so it can swap to [youtubedl-android](https://github.com/yausername/youtubedl-android) or [dev.ffmpegkit-maintained:yt-dlp-android](https://mvnrepository.com/artifact/dev.ffmpegkit-maintained) (bundled Python 3.13 + yt-dlp via Chaquopy) if YouTube 403/SABR enforcement blocks direct extraction. |
 | **Bundled Audio Transcoding (No External FFmpeg App)** | Use `dev.ffmpegkit-maintained:ffmpeg-kit-audio` (LGPL, 16 KB page-size ready, actively maintained replacement for `com.arthenica:ffmpeg-kit` which was archived in April 2025) bundled directly as an AAR inside the APK for decoding YouTube streams (Opus/WebM/M4A) to PCM and exporting WAV, MP3, and M4A. |
 | **Why Mono `L - R` (Not Stereo `L - R` / `R - L`)** | Mathematically, $R - L = -(L - R)$ — the exact same audio content inverted $180^\circ$ in phase. Played alone through both speakers, they sound identical to human ears. Combining `L - R` on the left channel and `R - L` on the right channel creates an out-of-phase pseudo-stereo track that sounds hollow on headphones and cancels itself to silence on single-speaker mono playback. Outputting a single scaled mono track $0.5 \cdot (L - R)$ prevents clipping and plays cleanly everywhere. |
@@ -40,7 +39,7 @@ Build a native Android application (Kotlin + Jetpack Compose) designed for music
 - **Language & Build:** Kotlin, Gradle Kotlin DSL (`build.gradle.kts`), Version Catalog (`libs.versions.toml`).
 - **SDK Levels:** `minSdk = 31` (Android 12), `targetSdk = 36` (Android 16), `compileSdk = 36`.
 - **Architecture:** Clean Architecture with MVVM + Unidirectional Data Flow (`StateFlow`), Kotlin Coroutines, and Dependency Injection (Hilt). Separate modules or strict packages for `data`, `domain`, `audio`, and `ui`.
-- **UI Framework:** Jetpack Compose with Material 3 (`androidx.compose.material3:material3`, stable `1.4.x` or Material 3 Expressive `1.5.0-beta+` using `MaterialExpressiveTheme` if desired — keep API usage clean and non-broken). Support edge-to-edge layout, predictive back, Dark/Light/System theme, and device **Material You dynamic color** (`dynamicDarkColorScheme` / `dynamicLightColorScheme`).
+- **UI Framework:** Jetpack Compose with **Material 3 Expressive** (`androidx.compose.material3:material3`, `1.5.0-beta+` using `MaterialExpressiveTheme`, expressive spring motion physics, and updated component tokens). Support edge-to-edge layout, predictive back, Dark/Light/System theme, and device **Material 3 Expressive dynamic color** (`dynamicDarkColorScheme` / `dynamicLightColorScheme`).
 - **YouTube Extraction Layer:** Wrap extraction behind an `AudioSourceRepository` interface so engines can be swapped cleanly:
   - **Default Implementation:** `com.github.teamnewpipe:NewPipeExtractor` (`v0.26.x` via JitPack; enable `isCoreLibraryDesugaringEnabled = true` with `desugar_jdk_libs_nio` since `minSdk` is below 33, and keep required ProGuard rules for `org.mozilla.javascript`). Provides fast native YouTube search, metadata, thumbnail, duration, and direct audio stream URLs without bundling Python.
   - **Swappable Fallback Note:** Keep the interface compatible with dropping in `dev.ffmpegkit-maintained:yt-dlp-android` or `yausername/youtubedl-android` (bundled yt-dlp + Python + optional updater) if YouTube player/SABR changes trigger 403 errors. Handle 403/extraction failures gracefully with clear retry and error messaging.
@@ -51,7 +50,7 @@ Build a native Android application (Kotlin + Jetpack Compose) designed for music
 ### Functional Requirements
 
 #### 1. In-App YouTube Search & URL Input
-- Build a clean native Material 3 search bar querying YouTube via `NewPipeExtractor` in the backend (do NOT embed a WebView of YouTube).
+- Build a clean native Material 3 Expressive search bar querying YouTube via `NewPipeExtractor` in the backend (do NOT embed a WebView of YouTube).
 - Display search results with thumbnail, track title, channel/artist name, duration, and quick actions to Preview or Open Quality Picker.
 - Support pasting URLs directly into an input bar or opening the app via Android Share Sheet / Deep Links (`ACTION_SEND` text and `ACTION_VIEW` intent filters) for `youtube.com`, `youtu.be`, and `music.youtube.com` links.
 - Validate URLs, strip tracking parameters, fetch track info + available audio-only stream variants (codec, bitrate, estimated file size).
@@ -98,10 +97,10 @@ Build a native Android application (Kotlin + Jetpack Compose) designed for music
   - Automatically write an empty `.nomedia` file inside the target export folder (when filesystem write access allows) so Android's MediaStore scanner does not index the extracted/working tracks into Spotify, YouTube Music, VLC, or default phone music players.
   - Include a built-in **Library** tab listing downloaded/extracted items inside the app with quick filters, file size, format badge, share intent button, delete option, and folder location display.
 
-### Suggested App Navigation & Screens (Material 3)
+### Suggested App Navigation & Screens (Material 3 Expressive)
 - **Bottom Navigation Bar (3 Tabs):**
   1. **Search / Paste:** Prominent search bar + Paste URL pill button + live YouTube search results + recent search history.
-  2. **Player (Now Analyzing) — Clean Main Canvas + Multi-Page Swipeable Pill Dock:** Keep the primary viewport uncluttered (album art/thumbnail, track title, zoomable waveform, Play/Pause, live `Original` / `L - R` toggle, and a compact overflow menu for Download/Export/Settings). Group all secondary playback and transcription controls inside a **floating, multi-paged, swipeable pill-shaped dock** (Material 3 `HorizontalPager` inside a rounded pill container with subtle page indicator dots) so the user sees only a few controls at a time:
+  2. **Player (Now Analyzing) — Clean Main Canvas + Multi-Page Swipeable Pill Dock:** Keep the primary viewport uncluttered (album art/thumbnail, track title, zoomable waveform, Play/Pause, live `Original` / `L - R` toggle, and a compact overflow menu for Download/Export/Settings). Group all secondary playback and transcription controls inside a **floating, multi-paged, swipeable pill-shaped dock** (Material 3 Expressive `HorizontalPager` inside a rounded pill container with subtle page indicator dots) so the user sees only a few controls at a time:
      - *Page 1 — Transport & Loop:* Play/Pause, `-1s` / `-100ms` / `+100ms` / `+1s` fine nudges, A–B loop toggle/set/clear, loop counter & gap chip.
      - *Page 2 — Speed & Pitch:* Pitch-preserved time-stretch presets (`0.25x`–`1.5x`) and fine slider, plus Transpose (`-12` to `+12 st` + cents).
      - *Page 3 — Channel Mix:* Quick mode pills (`Stereo`, `L Only`, `R Only`, `Mono Sum`) + button to expand the custom `L` / `R` / `L - R` percentage blend sliders.
@@ -166,7 +165,7 @@ Build a standalone, responsive web app replacement for non-Android devices (iOS,
 1. **Frontend DSP (Zero Server Audio Processing):** Use the Web Audio API (`AudioContext`, `ChannelSplitterNode`, `GainNode` inverted to `-1` on R summed into mono at `0.5` gain, or custom `AudioWorkletProcessor`) for real-time instant A/B toggling between Original and $0.5 \cdot (L - R)$ mono, plus a local-file drag-and-drop mode (works 100% offline in the browser with no server needed!).
 2. **Export Engine:** Use `ffmpeg.wasm` (loaded lazily on demand) or pure JS WAV encoding + `ffmpeg.wasm` for MP3/M4A export.
 3. **YouTube / Link Handling Difference:** Because browser CORS and YouTube client restrictions block direct in-browser extraction of YouTube streams, support (a) direct drag-and-drop of local MP3/WAV/M4A/FLAC files completely client-side as the zero-server baseline, and (b) an optional, self-hostable lightweight backend proxy endpoint (e.g., running `yt-dlp`) solely for YouTube search/stream fetching when online mode is desired.
-4. Match the clean Material 3-inspired responsive visual language (with user-selectable accent color / light & dark mode) and preserve identical musician transcription controls (keyboard shortcuts for play/pause, A/B toggle, set loop A/B, and fine left/right arrow nudging). Include high-quality pitch-preserved time-stretching (`0.25x`–`1.5x`) via a WebAssembly/AudioWorklet engine (e.g., Rubber Band WASM or SoundTouchJS) so slowed-down transcription delivers crisp, artifact-free audio.
+4. Match the clean Material 3 Expressive-inspired responsive visual language (with user-selectable accent color / light & dark mode) and preserve identical musician transcription controls (keyboard shortcuts for play/pause, A/B toggle, set loop A/B, and fine left/right arrow nudging). Include high-quality pitch-preserved time-stretching (`0.25x`–`1.5x`) via a WebAssembly/AudioWorklet engine (e.g., Rubber Band WASM or SoundTouchJS) so slowed-down transcription delivers crisp, artifact-free audio.
 
 ## Part 4: Real-Time Spectrum Analyzer, Multi-Band EQ & Frequency Split Isolator
 
