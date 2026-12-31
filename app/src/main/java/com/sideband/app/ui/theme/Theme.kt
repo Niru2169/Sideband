@@ -1,7 +1,9 @@
 package com.sideband.app.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -9,6 +11,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import com.sideband.app.domain.model.ThemeMode
 
 // Fallback palette seeded from Sideband's adaptive icon (indigo + teal on deep navy)
@@ -53,6 +56,26 @@ private val SidebandLightScheme = lightColorScheme(
     onSurfaceVariant = Color(0xFF42485B),
 )
 
+private val baseTypography = Typography()
+
+private val SidebandTypography = Typography(
+    displayLarge = baseTypography.displayLarge.copy(fontWeight = FontWeight.Bold),
+    displayMedium = baseTypography.displayMedium.copy(fontWeight = FontWeight.Bold),
+    displaySmall = baseTypography.displaySmall.copy(fontWeight = FontWeight.SemiBold),
+    headlineLarge = baseTypography.headlineLarge.copy(fontWeight = FontWeight.Bold),
+    headlineMedium = baseTypography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+    headlineSmall = baseTypography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
+    titleLarge = baseTypography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+    titleMedium = baseTypography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+    titleSmall = baseTypography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+    bodyLarge = baseTypography.bodyLarge,
+    bodyMedium = baseTypography.bodyMedium,
+    bodySmall = baseTypography.bodySmall,
+    labelLarge = baseTypography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+    labelMedium = baseTypography.labelMedium,
+    labelSmall = baseTypography.labelSmall,
+)
+
 @Composable
 fun SidebandTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -72,8 +95,10 @@ fun SidebandTheme(
         else -> SidebandLightScheme
     }
 
-    MaterialTheme(
+    MaterialExpressiveTheme(
         colorScheme = colorScheme,
+        motionScheme = MotionScheme.expressive(),
+        typography = SidebandTypography,
         content = content,
     )
 }
